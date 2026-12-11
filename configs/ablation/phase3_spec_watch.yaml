@@ -1,0 +1,3 @@
+# Host A: phase3_spec with the event-loop stall watchdog (logs the loop thread's stack on stalls).
+extends: ../phase3_spec.yaml
+run: {name: phase3_spec_watch, loop_watch_ms: 50}

@@ -1,0 +1,22 @@
+# Phase 1: streaming ingestion and VAD/turn-taking optimisations on top of the baseline.
+# Only the differences are listed; everything else comes from default.yaml.
+# Chosen from benchmarks/vad_eval.py sweeps on real conversational speech (Smart Turn v3.1
+# test set) and read speech (LibriTTS); see notes/phase1_results.md.
+extends: default.yaml
+
+run:
+  name: phase1
+
+vad:
+  min_level_dbfs: -45       # ignore distant voices (>~20 dB below a near-mic speaker)
+
+turn:
+  detector: smart_turn      # "has the user finished?" from audio, on short pauses
+  trigger_silence_ms: 200   # ask after 200 ms of silence
+  threshold: 0.5            # P(finished) >= 0.5: end the turn now
+  low_threshold: 0.05       # P < 0.05: a thinking pause; wait up to the fallback
+  mid_silence_ms: 500       # otherwise: the baseline 500 ms wait
+  fallback_silence_ms: 1500
+
+asr:
+  filter_no_speech: true    # drop turns Whisper judges to contain no speech

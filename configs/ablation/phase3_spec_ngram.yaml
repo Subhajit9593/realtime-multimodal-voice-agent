@@ -1,0 +1,9 @@
+# Host A: phase3_spec plus prompt-lookup (n-gram) speculative decoding in vLLM. Spoken answers
+# often repeat words of the question and its options, which an n-gram drafter proposes from the
+# prompt; verification keeps the output identical in distribution (lossless).
+extends: ../phase3_spec.yaml
+run: {name: phase3_spec_ngram}
+llm:
+  server:
+    extra_args: ["--speculative-config",
+                 '{"method": "ngram", "num_speculative_tokens": 4, "prompt_lookup_max": 4, "prompt_lookup_min": 2}']

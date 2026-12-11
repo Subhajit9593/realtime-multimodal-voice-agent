@@ -1,0 +1,4 @@
+# Host B: Phase 4 with a faster barge-in confirmation (64 ms of speech instead of 96).
+extends: b_phase4.yaml
+run: {name: b_phase4_bi64}
+interrupt: {barge_in_min_speech_ms: 64}

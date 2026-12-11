@@ -1,0 +1,4 @@
+# Ablation step 1: Phase 1 + merging of resumed turns (only change).
+extends: ../phase1.yaml
+run: {name: a1_merge}
+interrupt: {merge_window_s: 1.5}

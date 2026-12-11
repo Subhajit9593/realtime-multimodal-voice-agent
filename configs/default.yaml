@@ -1,0 +1,129 @@
+# Default configuration: the slow, sequential BASELINE.
+# Every optimisation is a flag here (default off), so each one can be switched on
+# separately for ablations, e.g.:  --set asr.streaming=true --set llm.stream=true
+# Keys are validated: an unknown or misspelt key is an error.
+
+run:
+  name: baseline
+  output_dir: runs          # relative to the repo root (git-ignored)
+  log_level: INFO
+  seed: 0
+
+audio:
+  sample_rate: 16000        # server-side processing rate, mono int16
+  frame_ms: 32              # 512 samples = Silero VAD window
+
+vad:
+  backend: silero
+  threshold: 0.5            # speech probability to start an utterance
+  neg_threshold: 0.35       # probability below which a frame counts as silence
+  min_silence_ms: 500       # end-of-turn wait (biggest latency knob; tuned in Phase 1)
+  min_speech_ms: 250
+  speech_pad_ms: 30
+  max_utterance_s: 30
+  min_level_dbfs: null      # level gate for distant/background voices (off in baseline)
+
+turn:
+  detector: none            # none = silence only (baseline); smart_turn = Phase 1 model
+  trigger_silence_ms: 200   # with a detector: silence before asking "finished?"
+  fallback_silence_ms: 1500 # with a detector: end the turn anyway after this much silence
+  threshold: 0.5            # P(complete) >= this: end the turn at the trigger
+  low_threshold: 0.5        # P in [low, threshold): end after mid_silence_ms (== threshold: off)
+  mid_silence_ms: 600
+  model_repo: pipecat-ai/smart-turn-v3
+  model_file: smart-turn-v3.2-gpu.onnx   # fp32, 1.1 ms on GPU (int8 -cpu build: ~40 ms)
+  device: cuda
+  device_index: 0
+  cpu_threads: 4
+  max_audio_s: 8.0
+
+interrupt:
+  merge_window_s: 0.0       # [opt] user resumes within this time after an end of turn: merge
+                            #       both parts, cancel the early answer (0 = off)
+  barge_in: false           # [opt] user speech during the answer cancels it
+  barge_in_min_speech_ms: null  # [opt] faster speech-start confirmation while answering
+
+asr:
+  backend: whisper_ct2      # our own driver on CTranslate2 (no PyAV / GPL FFmpeg)
+  model: Systran/faster-whisper-small.en
+  device: cuda
+  device_index: 0
+  compute_type: float16
+  beam_size: 1
+  language: en
+  streaming: false          # [opt] transcribe while the user is speaking
+  filter_no_speech: false   # drop turns Whisper itself judges to contain no speech
+  no_speech_threshold: 0.6
+  logprob_threshold: -1.0
+  no_speech_hard: 0.9
+
+vision:
+  frame_filter: none        # [opt] none | diff | ssim | hist | embed(unimplemented)
+  # Phase 2 knobs (ignored while frame_filter: none / selection: latest)
+  thumb_size: 64
+  diff_threshold: 4.0       # diff: keep if mean |gray diff| >= this
+  ssim_threshold: 0.90      # ssim: keep if SSIM < this
+  hist_threshold: 0.10      # hist: keep if half-L1 colour-histogram distance >= this
+  hist_bins: 16
+  max_interval_s: 0.0       # heartbeat: force a keep after this long (0 = off)
+  selection: latest         # [opt] latest | spread
+  window_s: 8.0             # spread: window back from the newest keyframe
+  total_max_pixels: 0       # per-turn pixel budget (0 = frames_per_turn * max_pixels)
+  frames_per_turn: 1        # baseline: one frame at end of utterance
+  keyframe_buffer: 4
+  max_pixels: 200704        # 448 x 448 -> ~256 image tokens for Qwen2.5-VL
+
+llm:
+  model: Qwen/Qwen2.5-VL-7B-Instruct
+  served_model_name: qwen2.5-vl-7b
+  max_tokens: 128
+  temperature: 0.2
+  stream: false             # [opt] stream tokens
+  prewarm: false            # [opt] at the user's pause, cache the image prefix in vLLM
+  history_turns: 0          # [opt] conversation memory (turns kept)
+  request_timeout_s: 30
+  system_prompt: >-
+    You are a helpful voice assistant that can see the user through their webcam.
+    Answer in one or two short spoken sentences. Do not use lists or markdown.
+  server:
+    host: 127.0.0.1
+    port: 8000
+    gpu: 0
+    dtype: bfloat16
+    max_model_len: 8192
+    gpu_memory_utilization: 0.6
+    enable_prefix_caching: true
+    max_images_per_prompt: 4
+    extra_args: []
+
+tts:
+  backend: kokoro_onnx      # Kokoro-82M via ONNX Runtime (no GPL espeak code path)
+  model_repo: onnx-community/Kokoro-82M-v1.0-ONNX
+  onnx_file: onnx/model.onnx
+  voice: af_heart
+  speed: 1.0
+  device: cuda
+  device_index: 0
+  streaming: false          # [opt] speak the first clause before the answer is finished
+  first_min_words: 3        # streaming: shortest first segment (cut at , ; : . ! ?)
+  min_words: 6              # streaming: later segments end at a sentence end ...
+  max_words: 25             # ... or at a clause boundary once this long
+  sample_rate: 24000
+
+transport:
+  protocol: websocket
+  host: 127.0.0.1           # loopback only; reach it through an SSH tunnel
+  port: 8765
+  max_sessions: 1           # concurrent users (they share the GPU models)
+  hello_timeout_s: 5.0      # a new connection must send hello within this
+  resume_window_s: 10.0     # a dropped session can be resumed for this long
+  keepalive_s: 5.0          # ping interval; a peer silent for 2x this is declared dead
+  max_message_bytes: 2000000  # largest accepted message (one JPEG frame)
+  max_queue: 64             # incoming messages buffered per connection
+  outbox_size: 512          # outgoing messages kept per session (oldest dropped)
+  video_queue: 4            # JPEG frames waiting to be decoded (oldest dropped)
+  resend_buffer_s: 2.0      # client: audio kept for resending after a reconnect
+  reconnect_max_s: 2.0      # client: longest wait between reconnect attempts
+
+bus:
+  default_queue_size: 256

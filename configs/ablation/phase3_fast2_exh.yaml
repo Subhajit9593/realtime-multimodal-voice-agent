@@ -1,0 +1,7 @@
+# Host A: phase3_fast2 with ORT's default cuDNN settings (EXHAUSTIVE search, max workspace),
+# to A/B against host B's DEFAULT/no-max-workspace on the 1 s first-chunk stalls.
+extends: ../phase3_fast2.yaml
+run: {name: phase3_fast2_exh}
+tts:
+  cudnn_conv_algo_search: EXHAUSTIVE
+  cudnn_conv_use_max_workspace: true

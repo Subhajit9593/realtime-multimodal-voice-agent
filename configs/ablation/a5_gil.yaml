@@ -1,0 +1,3 @@
+# Ablation step 5: step 4 + 1 ms GIL switch interval (event-loop responsiveness).
+extends: a4_prewarm.yaml
+run: {name: a5_gil, gil_switch_interval_ms: 1.0}

@@ -1,0 +1,9 @@
+# Phase 3, lowest latency: phase3_fast plus early ASR and faster TTS convolution planning.
+extends: phase3_fast.yaml
+run: {name: phase3_lowlat}
+asr:
+  preview_silence_ms: 64   # transcribe after 64 ms of silence, reuse if the turn ends there
+  max_tokens_per_s: 8      # guard: no Whisper repetition loop on cut audio
+tts:
+  cudnn_conv_algo_search: DEFAULT     # no per-shape algorithm search (every segment is a new shape)
+  cudnn_conv_use_max_workspace: false

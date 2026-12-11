@@ -1,0 +1,4 @@
+# Ablation step 2: step 1 + Phase 2 visual buffering (= phase2.yaml + merging).
+extends: ../phase2.yaml
+run: {name: a2_vision}
+interrupt: {merge_window_s: 1.5}

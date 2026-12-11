@@ -1,0 +1,18 @@
+# Phase 2: dynamic visual buffering. Frame-difference gate drops near-duplicate frames
+# (~57% of frames in the replay set), a heartbeat refreshes static scenes, and each turn
+# the VLM gets 4 keyframes spread over the last 8 s within 2x the baseline pixel budget
+# (~500 visual tokens). See notes/phase2_results.md.
+extends: phase1.yaml
+
+run:
+  name: phase2
+
+vision:
+  frame_filter: diff
+  diff_threshold: 4.0
+  max_interval_s: 2.0
+  keyframe_buffer: 32
+  selection: spread
+  frames_per_turn: 4
+  window_s: 8.0
+  total_max_pixels: 401408   # 2 x 448 x 448

@@ -1,0 +1,4 @@
+# Ablation step 4: step 3 + prefix prewarm at the user's pause.
+extends: a3_stream.yaml
+run: {name: a4_prewarm}
+llm: {prewarm: true}

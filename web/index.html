@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Voice Agent</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--bg:#0f1419;--card:#1a212b;--fg:#e6edf3;--mut:#8b98a5;--ok:#3fb950;--warn:#d29922;--bad:#f85149;--acc:#58a6ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,sans-serif}
+header{display:flex;gap:10px;align-items:center;padding:12px 18px;background:var(--card);flex-wrap:wrap}
+h1{font-size:18px;margin:0 12px 0 0}input[type=text]{background:#0d1117;color:var(--fg);border:1px solid #30363d;border-radius:6px;padding:6px 8px;width:230px}
+input[type=number]{width:60px;background:#0d1117;color:var(--fg);border:1px solid #30363d;border-radius:6px;padding:6px}
+button{background:var(--acc);color:#04121f;border:0;border-radius:6px;padding:7px 14px;font-weight:600;cursor:pointer}
+button:disabled{opacity:.4;cursor:default}button.stop{background:var(--bad);color:#fff}
+#status{margin-left:auto;font-weight:600}.dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--mut);margin-right:6px}
+main{display:grid;grid-template-columns:340px 1fr;gap:16px;padding:16px 18px}
+.card{background:var(--card);border-radius:10px;padding:12px 14px}h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut);margin:0 0 8px}
+video{width:100%;border-radius:8px;background:#000;transform:scaleX(-1)}
+#meter{height:8px;background:#0d1117;border-radius:4px;margin-top:8px;overflow:hidden}#meter div{height:100%;width:0;background:var(--ok)}
+.row{display:flex;gap:8px;align-items:center;margin-top:8px;color:var(--mut);font-size:13px;flex-wrap:wrap}
+#turns .turn{border-left:3px solid var(--acc);padding:4px 10px;margin:0 0 10px}.turn .u{color:var(--fg)}.turn .a{color:#7ee787}.turn .h{color:var(--mut);font-size:12px}
+.turn.cancelled{border-color:var(--warn)}
+table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}th,td{text-align:right;padding:3px 8px;border-bottom:1px solid #263040}th:first-child,td:first-child{text-align:left}th{color:var(--mut);font-weight:600}
+#log{height:90px;overflow:auto;font:12px monospace;color:var(--mut);white-space:pre-wrap}
+.full{grid-column:1/-1}
+</style></head><body>
+<header>
+  <h1>Voice Agent</h1>
+  <input id="url" type="text" spellcheck="false">
+  <button id="connect">Connect</button><button id="disconnect" class="stop" disabled>Disconnect</button>
+  <label>video fps <input id="fps" type="number" min="0" max="30" step="1" value="5"></label>
+  <span id="status"><span class="dot" id="dot"></span><span id="stext">disconnected</span></span>
+</header>
+<main>
+  <div>
+    <div class="card"><h2>Camera / mic</h2><video id="preview" autoplay muted playsinline></video>
+      <div id="meter"><div></div></div>
+      <div class="row"><span id="sid">session: -</span><span id="sent">sent: 0 audio / 0 video</span></div></div>
+  </div>
+  <div class="card"><h2>Conversation</h2><div id="turns"></div></div>
+  <div class="card full"><h2>Latency per turn (ms)</h2><table id="lat"><thead></thead><tbody></tbody></table></div>
+  <div class="card full"><h2>Log</h2><div id="log"></div></div>
+</main>
+<script type="module" src="app.js"></script>
+</body></html>

@@ -1,0 +1,53 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "voice-agent"
+version = "0.1.0"
+description = "Real-time multimodal (webcam + speech) voice agent with sub-500 ms time-to-first-audio"
+readme = "README.md"
+requires-python = ">=3.11,<3.12"
+# torch, vllm and onnxruntime-gpu are installed by scripts/setup_env.sh: they need a
+# specific CUDA build (see the comments there), so they are not listed here. Same for the
+# spaCy English model (a wheel URL, not on PyPI).
+dependencies = [
+    "numpy>=1.26",
+    "pyyaml>=6.0",
+    "pydantic>=2.6",
+    "aiohttp>=3.9",
+    "huggingface_hub>=0.24",
+    "transformers>=4.45",
+    "tokenizers>=0.20",
+    "opencv-python-headless>=4.9",
+    "silero-vad>=5.1",
+    "ctranslate2>=4.4",
+    "misaki>=0.9.4",
+    "num2words>=0.5.13",
+    "spacy>=3.7",
+    "websockets>=13",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.10", "types-PyYAML"]
+
+[tool.setuptools.packages.find]
+include = ["voice_agent*"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "ASYNC", "RUF"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.mypy]
+python_version = "3.11"
+packages = ["voice_agent"]
+disallow_untyped_defs = true
+warn_unused_ignores = true
+ignore_missing_imports = true

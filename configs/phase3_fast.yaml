@@ -1,0 +1,6 @@
+# Phase 3 + two latency settings: ask Smart Turn after 150 ms of silence (turn merging
+# repairs early cuts) and speak the first 2 words without waiting for punctuation.
+extends: phase3.yaml
+run: {name: phase3_fast}
+turn: {trigger_silence_ms: 150}
+tts: {first_force_words: 2}

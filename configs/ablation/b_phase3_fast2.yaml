@@ -1,0 +1,7 @@
+# Host B variant of ../phase3_fast2.yaml (vLLM GPU 2 / port 8002, speech GPU 5, port 8766).
+extends: ../phase3_fast2.yaml
+llm: {server: {gpu: 2, port: 8002}}
+asr: {device_index: 5}
+tts: {device_index: 5}
+turn: {device_index: 5}
+transport: {port: 8766}

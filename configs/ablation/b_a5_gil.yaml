@@ -1,0 +1,8 @@
+# Parallel benchmark host B: same as a5_gil.yaml, with vLLM on GPU 2 (port 8002), speech
+# models on GPU 2 and the agent server on port 8766 (host A uses GPUs 0/1).
+extends: a5_gil.yaml
+llm: {server: {gpu: 2, port: 8002}}
+asr: {device_index: 2}
+tts: {device_index: 2}
+turn: {device_index: 2}
+transport: {port: 8766}

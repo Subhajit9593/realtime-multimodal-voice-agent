@@ -1,0 +1,335 @@
+"""Turn one or more benchmark run directories into a markdown report.
+
+Reads ``results.jsonl`` written by ``python -m voice_agent.app`` and prints (and saves as
+``report.md`` in each run directory):
+
+* TTFAB (end of the user's speech -> first answer audio byte) percentiles and the share of
+  turns under the 500 ms target;
+* the per-stage breakdown and each stage's share of TTFAB;
+* multiple-choice accuracy, overall and per question area;
+* ASR word error rate against the known spoken question;
+* VAD quality: endpoint errors, false turns, premature cut-offs, clips with no answer;
+* answer length (it drives LLM time while the LLM does not stream).
+
+Usage:
+    python benchmarks/report.py runs/<run_dir> [runs/<other_run_dir> ...]
+With several directories it also prints a side-by-side comparison of the headline numbers.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+from collections import defaultdict
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+TARGET_MS = 500.0
+STAGE_LABELS = {
+    "endpointing": "endpointing (speech end -> VAD decision)",
+    "confirm": "confirm (speech end -> turn confirmed; speculative turns)",
+    "asr": "ASR final pass",
+    "to_llm": "transcript -> LLM request",
+    "llm_first_token": "LLM: request -> first token",
+    "first_tts_chunk": "TTS: first token -> first audio chunk",
+    "send_first_audio": "audio chunk -> sent",
+}
+
+
+def load_results(run_dir: Path) -> list[dict[str, Any]]:
+    with open(run_dir / "results.jsonl") as f:
+        return [json.loads(line) for line in f if line.strip()]
+
+
+def pct(values: list[float]) -> dict[str, float]:
+    a = np.asarray(values, dtype=float)
+    return {
+        "n": int(a.size),
+        "mean": float(a.mean()),
+        "p50": float(np.percentile(a, 50)),
+        "p90": float(np.percentile(a, 90)),
+        "p95": float(np.percentile(a, 95)),
+        "max": float(a.max()),
+    }
+
+
+def words(text: str) -> list[str]:
+    return re.findall(r"[a-z0-9']+", text.lower())
+
+
+def edit_distance(ref: list[str], hyp: list[str]) -> int:
+    """Word-level Levenshtein distance (substitutions + insertions + deletions)."""
+    prev = list(range(len(hyp) + 1))
+    for i, r in enumerate(ref, 1):
+        cur = [i]
+        for j, h in enumerate(hyp, 1):
+            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (r != h)))
+        prev = cur
+    return prev[-1]
+
+
+def overlaps_poll(start: float, end: float, poll: tuple[float, float, float]) -> bool:
+    """True if [start, end] (unix s) overlaps a periodic outside event.
+
+    ``poll`` = (period_s, offset_s, duration_s): events run over
+    [k * period + offset, k * period + offset + duration] for every integer k.
+    """
+    period, offset, duration = poll
+    k = int(np.floor((start - offset - duration) / period))
+    while k * period + offset < end:
+        if k * period + offset + duration > start:
+            return True
+        k += 1
+    return False
+
+
+def interference(rows: list[dict[str, Any]], poll: tuple[float, float, float]) -> dict[str, Any]:
+    """Split TTFAB into turns that did / did not overlap a periodic outside event."""
+    clean, hit, unknown = [], [], 0
+    for r in rows:
+        t, s, e = r.get("ttfab_true_ms"), r.get("wall_speech_end"), r.get("wall_first_audio")
+        if r.get("status") != "ok" or t is None:
+            continue
+        if s is None or e is None:
+            unknown += 1
+            continue
+        (hit if overlaps_poll(s, e, poll) else clean).append(t)
+    return {
+        "poll": poll,
+        "clean": pct(clean) if clean else None,
+        "overlapping": pct(hit) if hit else None,
+        "unknown": unknown,
+    }
+
+
+def analyse(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    ok = [r for r in rows if r.get("status") == "ok"]
+    out: dict[str, Any] = {
+        "clips": len(rows),
+        "answered": len(ok),
+        "no_answer": sum(r.get("status") == "no_answer" for r in rows),
+        "errors": sum(bool(r.get("error")) for r in rows),
+        "runs": len({r.get("run", 0) for r in rows}),
+    }
+    ttfab = [r["ttfab_true_ms"] for r in ok if r.get("ttfab_true_ms") is not None]
+    if ttfab:
+        out["ttfab"] = pct(ttfab)
+        out["under_target"] = sum(t < TARGET_MS for t in ttfab) / len(ttfab)
+
+    stages: dict[str, list[float]] = defaultdict(list)
+    for r in ok:
+        for k, v in (r.get("stages_ms") or {}).items():
+            if v is not None:
+                stages[k].append(v)
+    out["stages"] = {k: pct(v) for k, v in stages.items()}
+
+    out["accuracy"] = sum(bool(r["correct"]) for r in ok) / len(ok) if ok else None
+    by_area: dict[str, list[bool]] = defaultdict(list)
+    for r in ok:
+        by_area[r.get("area") or "?"].append(bool(r["correct"]))
+    out["accuracy_by_area"] = {a: (sum(v) / len(v), len(v)) for a, v in sorted(by_area.items())}
+
+    err = n_ref = exact = 0
+    for r in ok:
+        ref, hyp = words(r.get("question") or ""), words(r.get("transcript") or "")
+        err += edit_distance(ref, hyp)
+        n_ref += len(ref)
+        exact += ref == hyp
+    out["wer"] = err / n_ref if n_ref else None
+    out["asr_exact"] = exact / len(ok) if ok else None
+
+    for key in ("vad_end_err_ms", "vad_start_err_ms"):
+        vals = [r[key] for r in ok if r.get(key) is not None]
+        if vals:
+            out[key] = pct(vals)
+    out["false_turns"] = sum(max(0, r.get("n_turns", 0) - 1) for r in rows)
+    out["clips_with_false_turns"] = sum(r.get("n_turns", 0) > 1 for r in rows)
+    # newer runs: turns answered out loud besides the question, and deliberate rejections
+    if any("false_answers" in r for r in rows):
+        out["false_answers"] = sum(r.get("false_answers", 0) for r in rows)
+        rej: dict[str, int] = defaultdict(int)
+        for r in rows:
+            for reason, n in (r.get("rejected_turns") or {}).items():
+                rej[reason] += n
+        out["rejected_turns"] = dict(rej)
+        out["questions_rejected"] = sum(
+            str(r.get("status", "")).startswith("rejected") for r in rows
+        )
+    out["premature_cutoffs"] = sum(r.get("premature_cutoffs", 0) for r in rows)
+
+    comp = [r["completion_tokens"] for r in ok if r.get("completion_tokens")]
+    prompt = [r["prompt_tokens"] for r in ok if r.get("prompt_tokens")]
+    if comp:
+        out["completion_tokens"] = pct(comp)
+    if prompt:
+        out["prompt_tokens"] = pct(prompt)
+    return out
+
+
+def fmt_pct_row(name: str, p: dict[str, float], share: float | None = None) -> str:
+    cells = [f"{p[k]:.0f}" for k in ("mean", "p50", "p90", "p95", "max")]
+    tail = f" | {share:.0%}" if share is not None else " |"
+    return f"| {name} | " + " | ".join(cells) + tail + " |"
+
+
+def render(name: str, a: dict[str, Any], rows: list[dict[str, Any]]) -> str:
+    lines = [f"# Benchmark report: {name}", ""]
+    lines.append(
+        f"Clips {a['clips']} ({a['runs']} run(s)); answered {a['answered']}, "
+        f"no answer {a['no_answer']}, errors {a['errors']}."
+    )
+    lines.append("")
+    if "ttfab" in a:
+        t = a["ttfab"]
+        lines += [
+            "## Time to first audio byte (end of user speech -> first answer audio)",
+            "",
+            "| | mean | p50 | p90 | p95 | max | share < 500 ms |",
+            "|---|---|---|---|---|---|---|",
+            fmt_pct_row("TTFAB (ms)", t, a["under_target"]),
+            "",
+            "## Stage breakdown (ms; share = stage mean / TTFAB mean)",
+            "",
+            "| stage | mean | p50 | p90 | p95 | max | share |",
+            "|---|---|---|---|---|---|---|",
+        ]
+        for key, label in STAGE_LABELS.items():
+            if key in a["stages"]:
+                p = a["stages"][key]
+                lines.append(fmt_pct_row(label, p, p["mean"] / t["mean"]))
+        lines.append("")
+
+    lines += ["## Accuracy", ""]
+    if a["accuracy"] is not None:
+        lines.append(
+            f"Overall multiple-choice accuracy: **{a['accuracy']:.1%}** (n={a['answered']})."
+        )
+        lines += ["", "| area | accuracy | n |", "|---|---|---|"]
+        for area, (acc, n) in a["accuracy_by_area"].items():
+            lines.append(f"| {area} | {acc:.0%} | {n} |")
+    lines.append("")
+
+    lines += ["## ASR and VAD", ""]
+    if a["wer"] is not None:
+        lines.append(
+            f"* WER vs the spoken question: **{a['wer']:.1%}**; exact transcripts "
+            f"{a['asr_exact']:.0%}."
+        )
+    for key, label in (("vad_start_err_ms", "start"), ("vad_end_err_ms", "end")):
+        if key in a:
+            p = a[key]
+            lines.append(
+                f"* VAD {label} error (detected - true, ms): mean {p['mean']:.0f}, "
+                f"p50 {p['p50']:.0f}, p95 {p['p95']:.0f}, max {p['max']:.0f}."
+            )
+    lines.append(
+        f"* False turns (extra turns besides the question): {a['false_turns']} in "
+        f"{a['clips_with_false_turns']} clip(s); premature cut-offs of the question: "
+        f"{a['premature_cutoffs']}."
+    )
+    if "false_answers" in a:
+        lines.append(
+            f"* Spurious answers (non-question turns answered out loud): {a['false_answers']}; "
+            f"turns dropped on purpose: {a['rejected_turns'] or 0}; "
+            f"questions wrongly dropped: {a['questions_rejected']}."
+        )
+    if "completion_tokens" in a:
+        c, p = a["completion_tokens"], a.get("prompt_tokens")
+        lines.append(
+            f"* Answer length: mean {c['mean']:.0f} tokens (p95 {c['p95']:.0f}); "
+            + (f"prompt mean {p['mean']:.0f} tokens." if p else "")
+        )
+    lines.append("")
+
+    if a.get("interference"):
+        itf = a["interference"]
+        period, offset, duration = itf["poll"]
+        lines += [
+            "## Outside interference (shared machine)",
+            "",
+            f"Turns whose critical window (speech end -> first audio) overlapped a periodic "
+            f"outside event: every {period:g} s at +{offset:g} s, lasting {duration:g} s "
+            f"(here: the node's GPU-monitoring `nvidia-smi` poll; GPU persistence mode is off).",
+            "",
+            "| turns | n | mean | p50 | p90 | p95 | max |",
+            "|---|---|---|---|---|---|---|",
+        ]
+        for label, key in (("clean", "clean"), ("overlapping a poll", "overlapping")):
+            p = itf[key]
+            if p:
+                cells = " | ".join(f"{p[k]:.0f}" for k in ("mean", "p50", "p90", "p95", "max"))
+                lines.append(f"| {label} | {p['n']} | {cells} |")
+        if itf["unknown"]:
+            lines.append(f"\n{itf['unknown']} turn(s) have no wall-clock times (older run).")
+        lines.append("")
+
+    wrong = [r for r in rows if r.get("status") == "ok" and not r.get("correct")]
+    if wrong:
+        lines += ["## Wrong answers", "", "| clip | question | expected | answer |"]
+        lines.append("|---|---|---|---|")
+        for r in wrong:
+            q = (r.get("question") or "").replace("|", "/")
+            ans = (r.get("answer") or "").replace("|", "/").replace("\n", " ")
+            lines.append(f"| {r['clip_id']} | {q} | {r.get('gt_answer')} | {ans} |")
+        lines.append("")
+    return "\n".join(lines)
+
+
+def compare(analyses: dict[str, dict[str, Any]]) -> str:
+    keys = list(analyses)
+    lines = ["# Comparison", "", "| metric | " + " | ".join(keys) + " |"]
+    lines.append("|---|" + "---|" * len(keys))
+
+    def row(label: str, fn) -> None:
+        cells = []
+        for k in keys:
+            try:
+                cells.append(fn(analyses[k]))
+            except (KeyError, TypeError):
+                cells.append("-")
+        lines.append(f"| {label} | " + " | ".join(cells) + " |")
+
+    row("TTFAB p50 (ms)", lambda a: f"{a['ttfab']['p50']:.0f}")
+    row("TTFAB p95 (ms)", lambda a: f"{a['ttfab']['p95']:.0f}")
+    row("share < 500 ms", lambda a: f"{a['under_target']:.0%}")
+    for key in STAGE_LABELS:
+        row(f"{key} mean (ms)", lambda a, key=key: f"{a['stages'][key]['mean']:.0f}")
+    row("accuracy", lambda a: f"{a['accuracy']:.1%}")
+    row("WER", lambda a: f"{a['wer']:.1%}")
+    row("false turns", lambda a: str(a["false_turns"]))
+    return "\n".join(lines)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("run_dirs", type=Path, nargs="+")
+    ap.add_argument("--no-save", action="store_true", help="print only, do not write report.md")
+    ap.add_argument(
+        "--poll",
+        metavar="PERIOD,OFFSET,DURATION",
+        help="periodic outside event in seconds, e.g. 15,0.3,2.9 for the GPU exporter poll; "
+        "TTFAB is then also reported separately for turns that did not overlap it",
+    )
+    args = ap.parse_args()
+
+    analyses = {}
+    for d in args.run_dirs:
+        rows = load_results(d)
+        a = analyse(rows)
+        if args.poll:
+            period, offset, duration = (float(x) for x in args.poll.split(","))
+            a["interference"] = interference(rows, (period, offset, duration))
+        analyses[d.name] = a
+        text = render(d.name, a, rows)
+        print(text)
+        if not args.no_save:
+            (d / "report.md").write_text(text + "\n")
+    if len(analyses) > 1:
+        print(compare(analyses))
+
+
+if __name__ == "__main__":
+    main()

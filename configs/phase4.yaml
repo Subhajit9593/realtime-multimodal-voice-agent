@@ -1,0 +1,9 @@
+# Phase 4: barge-in, on top of Phase 3.
+extends: phase3.yaml
+
+run:
+  name: phase4
+
+interrupt:
+  barge_in: true              # user speech during an answer cancels it
+  barge_in_min_speech_ms: 96  # confirm a barge-in after 96 ms of speech (normal start: 250)

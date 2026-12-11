@@ -1,0 +1,32 @@
+# Phase 3: pipelined streaming inference (VLM -> TTS), on top of Phase 2.
+# Built up one flag at a time in configs/ablation/a1..a5; see notes/phase3_results.md.
+extends: phase2.yaml
+
+run:
+  name: phase3
+  # Worker threads running Python-heavy model code (G2P, feature extraction) made the
+  # event loop wait up to 5 ms per GIL hand-over (stalls up to ~400 ms); 1 ms fixes it.
+  gil_switch_interval_ms: 1.0
+
+interrupt:
+  # An early end of turn (e.g. Smart Turn at "Where is the person?" before the options)
+  # is repaired when the user goes on speaking: the early answer is cancelled and both
+  # parts are answered as one question.
+  merge_window_s: 1.5
+
+llm:
+  stream: true      # tokens as they are generated
+  prewarm: true     # at the user's pause, cache the image prefix in vLLM
+
+tts:
+  streaming: true   # speak the first clause while the LLM is still generating
+  first_min_words: 3
+  min_words: 6
+  max_words: 25
+  device_index: 1   # speech models on their own GPU: no contention with vLLM
+
+asr:
+  device_index: 1
+
+turn:
+  device_index: 1

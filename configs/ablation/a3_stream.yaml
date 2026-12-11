@@ -1,0 +1,5 @@
+# Ablation step 3: step 2 + streaming LLM tokens into streaming (first-clause) TTS.
+extends: a2_vision.yaml
+run: {name: a3_stream}
+llm: {stream: true}
+tts: {streaming: true}

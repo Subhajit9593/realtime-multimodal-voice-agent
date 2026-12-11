@@ -1,0 +1,51 @@
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+build/
+dist/
+
+# --- Secrets / local settings ---
+.env
+.env.*
+*.pem
+*.key
+
+# --- Large / generated files (keep the repo small) ---
+*.safetensors
+*.bin
+*.pt
+*.pth
+*.onnx
+*.gguf
+*.mp4
+*.mkv
+*.webm
+*.avi
+*.wav
+*.flac
+*.mp3
+*.ogg
+*.zip
+*.tar
+*.tar.gz
+runs
+outputs
+logs
+data
+models
+hf_cache/
+
+# eval_data/ may hold small label files (yaml/json/csv) only; media stays out.
+eval_data/**/*.mp4
+eval_data/**/*.wav
+
+# --- Editor / OS ---
+.vscode/
+.idea/
+.DS_Store
