@@ -134,6 +134,21 @@ def contiguous(pipe: FakePipeline, n: int) -> bool:
 # --------------------------------------------------------------------------------------
 
 
+def test_roundtrip_without_compression():
+    async def body():
+        async with running_server(compression=False) as (_, url, _pipes, _stop):
+            c = AgentClient(url, compression=False)
+            await c.start()
+            for i in range(50):
+                c.send_audio(frame(MARK if i == 25 else 1))
+            out = [await asyncio.wait_for(c.audio_out.get(), 3) for _ in range(2)]
+            assert [(o.turn_id, o.index) for o in out] == [(1, 0), (1, 1)]
+            assert c._ws is not None and c._ws.protocol.extensions == []  # no deflate
+            await c.close()
+
+    asyncio.run(body())
+
+
 def test_roundtrip_audio_in_answer_out_and_bye():
     async def body():
         async with running_server() as (server, url, pipes, _):

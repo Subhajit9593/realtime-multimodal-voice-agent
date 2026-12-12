@@ -1,0 +1,5 @@
+# Quiet-slice timing series, step 14: Q12 with the video at 1 fps instead of 2: half the frames,
+# so half the JPEGs vLLM decodes per request and half the newest chunk's tokens at the pause.
+extends: Q12_stride_spec.yaml
+run: {name: Q14_fps1}
+vision: {video_fps: 1}

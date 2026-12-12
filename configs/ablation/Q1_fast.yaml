@@ -1,0 +1,8 @@
+# Quiet-slice timing series (2026-12-12), step 1: Phase 3 v1 (a5_gil with the speech models on
+# their own GPU) + Smart Turn asked after 150 ms of silence (turn merging repairs early cuts) and
+# the first audio after 2 words without waiting for punctuation.
+extends: a5_gil.yaml
+run: {name: Q1_fast}
+turn: {device_index: 1, trigger_silence_ms: 150}
+asr: {device_index: 1}
+tts: {device_index: 1, first_force_words: 2}

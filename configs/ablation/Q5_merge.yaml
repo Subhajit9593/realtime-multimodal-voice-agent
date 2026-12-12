@@ -1,0 +1,5 @@
+# Quiet-slice timing series, step 5: + merge a resumed question even if the early answer
+# was already audible (cut like a barge-in).
+extends: Q4_cache.yaml
+run: {name: Q5_merge}
+interrupt: {merge_audible: true}

@@ -1,0 +1,13 @@
+# Quiet-slice timing series, step 12: video with stride (Q11) + speculative end of turn v2 (as
+# Q8_spec2): the answer starts at a 96 ms pause and its audio waits for the real decision at
+# 300 ms, so the video's longer LLM first token hides behind that wait; fewer fragment answers.
+extends: Q11_stride.yaml
+run: {name: Q12_stride_spec}
+turn:
+  speculative_silence_ms: 96
+  speculative_threshold: 0.3
+  speculative_max: 3
+  speculative_max_lag_ms: 50
+  trigger_silence_ms: 300
+tts:
+  held_segments: 1

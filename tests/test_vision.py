@@ -43,11 +43,6 @@ def test_heartbeat():
     assert not f.update(img, 1.5)[0]
 
 
-def test_embed_unimplemented():
-    with pytest.raises(NotImplementedError):
-        FrameFilter(VisionConfig(frame_filter="embed"))
-
-
 def test_latest_and_select():
     buf = KeyframeBuffer(32)
     for i in range(20):

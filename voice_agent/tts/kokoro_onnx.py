@@ -103,11 +103,15 @@ class KokoroONNX:
         }
         if self.cfg.device == "cuda":
             ensure_device(self.cfg.device_index)  # worker threads start on device 0
-        t0 = time.perf_counter()
+        t0, c0, p0 = time.perf_counter(), time.thread_time(), time.process_time()
         audio = self.session.run(None, feeds)[0]
         ms = (time.perf_counter() - t0) * 1000
         if ms > 250:
-            log.warning("Kokoro run %.0f ms for %d phonemes", ms, len(ids))
+            # CPU ~ wall: busy (computing, or spin-waiting on the GPU); CPU << wall: blocked
+            log.warning(
+                "Kokoro run %.0f ms for %d phonemes (thread CPU %.0f, process CPU %.0f ms)",
+                ms, len(ids), (time.thread_time() - c0) * 1000, (time.process_time() - p0) * 1000,
+            )  # fmt: skip
         return np.asarray(audio, dtype=np.float32).reshape(-1)
 
     # --------------------------------------------------------------------- public

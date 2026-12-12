@@ -54,11 +54,6 @@ class FrameFilter:
     """Stateful keep/drop decision. ``update`` returns (keep, novelty score)."""
 
     def __init__(self, cfg: VisionConfig) -> None:
-        if cfg.frame_filter == "embed":
-            raise NotImplementedError(
-                "frame_filter='embed' needs an image-embedding model (a new download and "
-                "dependency); use 'diff', 'ssim' or 'hist'."
-            )
         if cfg.frame_filter not in ("diff", "ssim", "hist"):
             raise ValueError(f"no filter {cfg.frame_filter!r}")
         self.cfg = cfg

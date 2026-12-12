@@ -1,7 +1,7 @@
 """Vision stage: VideoFrame events in, KeyframeAdded events out.
 
 Baseline (``vision.frame_filter: none``): every frame is passed on as a keyframe.
-The Phase 2 gates (frame difference / SSIM / embedding similarity) plug in here and
+The Phase 2 gates (frame difference / SSIM / colour histogram) plug in here and
 decide which frames are worth keeping.
 """
 

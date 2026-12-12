@@ -1,32 +1,69 @@
-# Phase 3: pipelined streaming inference (VLM -> TTS), on top of Phase 2.
-# Built up one flag at a time in configs/ablation/a1..a5; see notes/phase3_results.md.
+# Phase 3 (recommended): pipelined streaming inference on top of Phase 2, tuned for latency.
+# Every setting below was added one at a time and measured end to end: configs/ablation/a1..a5
+# (2026-12-11) and Q1..Q14 (2026-12-12, quiet CPU slice); tests/test_config_tracer.py checks that
+# this file equals the last ablation step. Results: notes/phase3_results.md.
 extends: phase2.yaml
 
 run:
   name: phase3
-  # Worker threads running Python-heavy model code (G2P, feature extraction) made the
-  # event loop wait up to 5 ms per GIL hand-over (stalls up to ~400 ms); 1 ms fixes it.
-  gil_switch_interval_ms: 1.0
+  gil_switch_interval_ms: 1.0  # the event loop gets the GIL back within 1 ms (CPython: 5 ms)
+  cuda_blocking_sync: true     # CUDA waits sleep instead of spinning a CPU core
 
 interrupt:
-  # An early end of turn (e.g. Smart Turn at "Where is the person?" before the options)
-  # is repaired when the user goes on speaking: the early answer is cancelled and both
-  # parts are answered as one question.
+  # An early end of turn (Smart Turn at "Where is the person?" before the options) is repaired
+  # when the user goes on speaking within 1.5 s: the early answer is cancelled (cut like a
+  # barge-in if already audible) and both parts are answered as one question.
   merge_window_s: 1.5
+  merge_audible: true
 
-llm:
-  stream: true      # tokens as they are generated
-  prewarm: true     # at the user's pause, cache the image prefix in vLLM
-
-tts:
-  streaming: true   # speak the first clause while the LLM is still generating
-  first_min_words: 3
-  min_words: 6
-  max_words: 25
-  device_index: 1   # speech models on their own GPU: no contention with vLLM
+turn:
+  device_index: 1                # speech models on their own GPU: no contention with vLLM
+  # Speculative end of turn: at a 96 ms pause, if Smart Turn already gives P(end) >= 0.3, start
+  # ASR + LLM + the first TTS segment; that audio is held until the real decision (Smart Turn
+  # at 300 ms of silence) and dropped if the user goes on. The real decision can wait past the
+  # pauses inside a question without adding that wait to TTFAB.
+  speculative_silence_ms: 96
+  speculative_threshold: 0.3
+  speculative_max: 3             # at most 3 speculations per user turn
+  speculative_max_lag_ms: 50     # none while the VAD lags real time (overloaded)
+  trigger_silence_ms: 300
 
 asr:
   device_index: 1
+  preview_silence_ms: 64   # transcribe at the pause already; reused if the turn ends there
+  max_tokens_per_s: 8      # guard: no Whisper repetition loop on cut audio
 
-turn:
+vision:
+  # The last 16-32 s of the stream as video at 1 fps (instead of 4 keyframes): +4-5 points of
+  # accuracy (notes/accuracy_results.md). Cut into 2 s chunks aligned to stream time; finished
+  # chunks are pre-filled while the user speaks, and the window start moves only every 16 s so
+  # the cached prefix stays valid (vision/video.py).
+  input: video
+  video_fps: 1
+  video_window_s: 16
+  video_chunk_s: 2
+  video_stride_s: 16
+
+llm:
+  stream: true          # tokens as they are generated
+  prewarm: true         # pre-fill the visual prefix in vLLM's cache (chunk ends, user's pause)
+  prewarm_wait_ms: 500  # the answer waits for the running pause prewarm of the same input
+  server:
+    max_videos_per_prompt: 18  # (window + stride) / chunk + 1
+    max_model_len: 16384
+
+tts:
   device_index: 1
+  streaming: true          # speak the first words while the LLM is still generating
+  first_min_words: 3
+  first_force_words: 2     # first segment after 2 words even without punctuation
+  min_words: 6
+  max_words: 25
+  held_segments: 1         # until the turn is confirmed, synthesize only the first segment
+  ort_threads: 1           # no spinning ONNX Runtime thread pool
+  cache_size: 256          # LRU of synthesized short segments (answers start alike)
+  cache_max_words: 3
+  cache_warm: ["Yes.", "No.", "Yes,", "No,", "I see.", "There is", "There are", "It is"]
+
+transport:
+  compression: false       # JPEGs do not compress; deflate only costs CPU

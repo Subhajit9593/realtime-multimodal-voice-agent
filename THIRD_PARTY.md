@@ -68,5 +68,6 @@ Notes on licenses:
 | Dataset | Use | License | Link |
 |---|---|---|---|
 | DeepMind Perception Test (sample split + validation QA labels) | Replay clips and QA for latency/accuracy benchmarks | CC BY 4.0 (code: Apache-2.0) | https://github.com/google-deepmind/perception_test |
+| DeepMind Perception Test, validation-split subset (113 videos + audio, 401 multiple-choice questions; seed 0, fetched by HTTP range reads from the official zips with `benchmarks/fetch_pt_subset.py`; user-approved 2026-12-12) | Offline accuracy evaluation with confidence intervals (`benchmarks/accuracy_eval.py`) and spoken replay clips | CC BY 4.0 | https://github.com/google-deepmind/perception_test |
 | LibriTTS (test-clean, via the mythicinfinity/libritts parquet mirror) | Read-speech VAD/turn test sessions (`benchmarks/build_vad_set.py --source libritts`) | CC BY 4.0 | https://www.openslr.org/60/ |
 | Smart Turn v3.1 test data (pipecat-ai/smart-turn-data-v3.1-test) | Conversational VAD/turn test sessions and barge-in utterances (`build_vad_set.py --source smartturn`, `build_bargein_set.py`) | CC BY 4.0 | https://huggingface.co/datasets/pipecat-ai/smart-turn-data-v3.1-test |

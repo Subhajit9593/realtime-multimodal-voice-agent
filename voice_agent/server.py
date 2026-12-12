@@ -68,7 +68,8 @@ async def main_async(args: argparse.Namespace) -> None:
         if cfg.run.loop_watch_ms:
             from voice_agent.core.loopwatch import LoopWatch
 
-            watch_task = asyncio.create_task(LoopWatch(cfg.run.loop_watch_ms).heartbeat())
+            dump = run_dir / "stall_dumps.txt" if cfg.run.loop_watch_dump else None
+            watch_task = asyncio.create_task(LoopWatch(cfg.run.loop_watch_ms, dump).heartbeat())
         loop = asyncio.get_running_loop()
         for sig in (signal.SIGINT, signal.SIGTERM):
             loop.add_signal_handler(sig, stop.set)

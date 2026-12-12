@@ -107,6 +107,13 @@ class SessionStats:
     flushed: int = 0  # queued answer messages dropped by interrupts
     # Interrupt event -> "interrupt" message written to the socket, per interrupt (ms)
     cancel_ms: list[float] = field(default_factory=list)
+    # loop health: how late the VAD processed audio (window arrival -> processed)
+    vad_lag_ms_max: float = 0.0
+    vad_lag_over_100ms: int = 0  # windows processed > 100 ms after arrival
+    # speculative end of turn (turn.speculative_*): started, cancelled, skipped by the guards
+    speculations: int = 0
+    speculations_cancelled: int = 0
+    speculations_skipped: int = 0
 
 
 @dataclass
@@ -381,6 +388,13 @@ class Session:
             t.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
         self.stats.vad_drops = self.bus.stats().get("vad", {}).get("dropped", 0)
+        vad = getattr(self.pipeline, "vad", None)
+        if vad is not None:
+            self.stats.vad_lag_ms_max = round(vad.lag_ms_max, 1)
+            self.stats.vad_lag_over_100ms = vad.lag_over_100ms
+            self.stats.speculations = vad.speculations
+            self.stats.speculations_cancelled = vad.speculations_cancelled
+            self.stats.speculations_skipped = vad.speculations_skipped
         ws, self.ws = self.ws, None
         if ws is not None:
             with contextlib.suppress(ConnectionClosed, OSError):
@@ -424,6 +438,7 @@ class AgentServer:
             ping_interval=c.keepalive_s,
             ping_timeout=c.keepalive_s,
             close_timeout=2.0,
+            compression="deflate" if c.compression else None,
         ) as server:
             self._server = server
             self.port = next(iter(server.sockets)).getsockname()[1]

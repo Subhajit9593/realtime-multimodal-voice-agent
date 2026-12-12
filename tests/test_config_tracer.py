@@ -97,3 +97,22 @@ def test_phase1_config_extends_default():
     assert p1.vad.min_level_dbfs == -45 and base.vad.min_level_dbfs is None
     # untouched keys are inherited
     assert p1.llm.model == base.llm.model and p1.vad.threshold == base.vad.threshold
+
+
+def _resolved(path: str) -> dict:
+    from voice_agent.config import REPO_ROOT, load_config
+
+    tree = load_config(REPO_ROOT / "configs" / path).model_dump()
+    tree["run"].pop("name")
+    return tree
+
+
+def test_recommended_configs_are_the_measured_ones():
+    # phase3.yaml spells its settings out; configs/ablation/ adds them one at a time, and that
+    # chain is what was measured (notes/phase3_results.md)
+    p3, p4 = _resolved("phase3.yaml"), _resolved("phase4.yaml")
+    assert p3 == _resolved("ablation/Q14_fps1.yaml")
+    # phase4.yaml = phase3.yaml + barge-in, nothing else
+    assert p4["interrupt"]["barge_in"] and not p3["interrupt"]["barge_in"]
+    p4["interrupt"] = p3["interrupt"]
+    assert p4 == p3

@@ -135,6 +135,13 @@ class VADStage:
         self._spec: tuple[int, float] | None = None
         self.speculations = 0
         self.speculations_cancelled = 0
+        self.speculations_skipped = 0  # v2 guards said no (turn model unsure, cap, lag)
+        self._spec_in_turn = 0  # speculations in the current user turn (continuations count)
+        self._spec_checked_end: float | None = None  # speech end already judged for speculation
+        # how far the VAD runs behind real time (window arrival -> processed): loop health
+        self.lag_ms = 0.0
+        self.lag_ms_max = 0.0
+        self.lag_over_100ms = 0  # windows processed more than 100 ms after they arrived
         self._pending = np.zeros(0, dtype=np.int16)  # samples not yet forming a full window
         self._pending_t0: float | None = None  # stream time of _pending[0]
         # enough history for the pre-roll + the speech run that confirmed the start
@@ -245,6 +252,9 @@ class VADStage:
     async def _on_window(self, window: np.ndarray, t0: float, arrival_ns: int) -> None:
         self.windows_seen += 1
         t1 = t0 + self.win_s
+        self.lag_ms = (now_ns() - arrival_ns) / 1e6
+        self.lag_ms_max = max(self.lag_ms_max, self.lag_ms)
+        self.lag_over_100ms += self.lag_ms > 100
         prob = self.model(window.astype(np.float32) / 32768.0)
         self._history.append((t0, window, arrival_ns, prob))
         if self.detector.in_speech:
@@ -325,6 +335,7 @@ class VADStage:
             # seed the utterance with the pre-roll windows from before the start was confirmed
             self._utterance = [w for w in self._history if w[0] + self.win_s > start_s]
             self._turn_start_s = start_s
+            self._spec_in_turn = 0
             log.info("turn %d: speech start at %.2fs", self._turn_id, start_s)
         await self.bus.publish(
             SpeechStarted(
@@ -355,14 +366,21 @@ class VADStage:
     async def _speculate(self, now_s: float, arrival_ns: int) -> None:
         """End the turn early: the answer is prepared now and released on confirmation."""
         end_s = self.detector.speech_end_s(now_s)
+        if end_s == self._spec_checked_end:
+            return  # this pause was already judged (and not worth speculating on)
+        self._spec_checked_end = end_s
         kept = [w for w in self._utterance if w[0] < end_s]
         if not kept:
             return
         level = _voiced_level_dbfs(kept, self.detector.threshold)
         if self.min_level_dbfs is not None and level < self.min_level_dbfs:
             return  # the real end drops this turn (level gate): nothing to prepare
+        if not await self._worth_speculating(now_s):
+            self.speculations_skipped += 1
+            return
         self._spec = (self._turn_id, end_s)
         self.speculations += 1
+        self._spec_in_turn += 1
         start_s = self._turn_start_s if self._turn_start_s is not None else kept[0][0]
         await self.bus.publish(
             SpeechEnded(
@@ -377,6 +395,17 @@ class VADStage:
                 speculative=True,
             )
         )
+
+    async def _worth_speculating(self, now_s: float) -> bool:
+        """Speculation v2 guards: a cap per turn, loop health, and the turn model's view."""
+        cfg = self.turn_cfg
+        if cfg.speculative_max is not None and self._spec_in_turn >= cfg.speculative_max:
+            return False
+        if cfg.speculative_max_lag_ms is not None and self.lag_ms > cfg.speculative_max_lag_ms:
+            return False
+        if cfg.speculative_threshold is not None and self.turn_model is not None:
+            return await self._turn_prob(now_s) >= cfg.speculative_threshold
+        return True
 
     async def _cancel_speculation(self, now_s: float) -> None:
         """Speech resumed after a speculative end: drop that answer, continue the turn."""

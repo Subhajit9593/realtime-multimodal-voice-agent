@@ -1,3 +1,0 @@
-# Diagnostics: phase4 with the event-loop stall watchdog on.
-extends: ../phase4.yaml
-run: {name: diag_loopwatch, loop_watch_ms: 50}

@@ -49,15 +49,24 @@ def windows(speech_s: float, silence_s: float) -> list[float]:
     return [0.9] * round(speech_s / WIN) + [0.05] * round(silence_s / WIN)
 
 
-async def run_vad(probs: list[float]) -> list:
+class Constant:
+    def __init__(self, p: float) -> None:
+        self.p = p
+
+    def predict(self, audio: np.ndarray) -> float:
+        return self.p
+
+
+async def run_vad(probs: list[float], turn_model=None, **spec) -> list:
     bus = EventBus()
     turn_cfg = TurnConfig(
         detector="smart_turn", trigger_silence_ms=200, fallback_silence_ms=1500,
-        speculative_silence_ms=64,
+        speculative_silence_ms=64, **spec,
     )  # fmt: skip
     stage = VADStage(
-        bus, VADConfig(), AudioConfig(), ScriptedVAD(probs), turn_cfg, Complete(), subscribe=False
-    )
+        bus, VADConfig(), AudioConfig(), ScriptedVAD(probs), turn_cfg, turn_model or Complete(),
+        subscribe=False,
+    )  # fmt: skip
     sub = bus.subscribe(
         SpeechStarted, SpeechEnded, TurnConfirmed, Interrupt, name="t", maxsize=64,
         policy=DropPolicy.BLOCK,
@@ -165,3 +174,69 @@ def test_interrupted_synthesis_is_not_awaited():
         return dt
 
     assert asyncio.run(body()) < 0.15  # not after turn 1's remaining ~250 ms
+
+
+# -- speculation v2 guards ---------------------------------------------------------------
+def test_v2_threshold_skips_unlikely_ends():
+    # the turn model says "not finished" (P=0.2 < 0.4): no speculation; the turn still ends
+    # at the silence fallback, as a normal (non-speculative) end
+    evs = asyncio.run(run_vad(windows(1.0, 1.7), Constant(0.2), speculative_threshold=0.4))
+    ends = [e for e in evs if isinstance(e, SpeechEnded)]
+    assert len(ends) == 1 and not ends[0].speculative
+    assert not any(isinstance(e, TurnConfirmed) for e in evs)
+
+
+def test_v2_threshold_allows_likely_ends():
+    evs = asyncio.run(run_vad(windows(1.0, 0.6), Constant(0.9), speculative_threshold=0.4))
+    assert [type(e).__name__ for e in evs] == ["SpeechStarted", "SpeechEnded", "TurnConfirmed"]
+    assert evs[1].speculative
+
+
+def test_v2_cap_per_turn():
+    # two short pauses inside one user turn: with speculative_max=1 only the first speculates
+    probs = windows(1.0, 0.1) + windows(0.5, 0.1) + windows(0.5, 0.6)
+    evs = asyncio.run(run_vad(probs, speculative_max=1))
+    spec = [e for e in evs if isinstance(e, SpeechEnded) and e.speculative]
+    assert len(spec) == 1
+    assert isinstance(evs[-1], SpeechEnded) and not evs[-1].speculative  # the real end
+
+
+class RecordingEngine:
+    def __init__(self) -> None:
+        self.texts: list[str] = []
+
+    def synthesize(self, text: str) -> np.ndarray:
+        self.texts.append(text)
+        return np.zeros(240, np.float32)
+
+
+def test_held_segments_wait_for_confirmation():
+    async def body() -> tuple[list[str], list[str], list]:
+        bus = EventBus()
+        eng = RecordingEngine()
+        cfg = TTSConfig(streaming=True, first_min_words=1, min_words=1, held_segments=1)
+        stage = TTSStage(bus, cfg, eng)
+        out = bus.subscribe(TTSChunk, TTSDone, name="o", maxsize=64, policy=DropPolicy.BLOCK)
+        task = asyncio.create_task(stage.run())
+        await asyncio.sleep(0)
+        await bus.publish(
+            SpeechEnded(turn_id=1, stream_t_s=1, duration_s=1, speech_end_ns=0, speculative=True)
+        )
+        await bus.publish(LLMToken(turn_id=1, text="Yes. ", index=0))
+        await bus.publish(LLMToken(turn_id=1, text="It is red.", index=1))
+        await bus.publish(LLMDone(turn_id=1, text="Yes. It is red.", n_tokens=2))
+        await asyncio.sleep(0.1)
+        before = list(eng.texts)
+        await bus.publish(TurnConfirmed(turn_id=1))
+        await asyncio.sleep(0.1)
+        evs = []
+        while not out.queue.empty():
+            evs.append(out.queue.get_nowait())
+        task.cancel()
+        return before, list(eng.texts), evs
+
+    before, after, evs = asyncio.run(body())
+    assert before == ["Yes."]  # only the first segment before the confirmation
+    assert after == ["Yes.", "It is red."]
+    assert [type(e).__name__ for e in evs] == ["TTSChunk", "TTSChunk", "TTSDone"]
+    assert [e.index for e in evs[:2]] == [0, 1]

@@ -1,3 +1,0 @@
-# Diagnostics: diag_loopwatch with a 1 ms GIL switch interval.
-extends: diag_loopwatch.yaml
-run: {name: diag_switch, gil_switch_interval_ms: 1.0}

@@ -1,0 +1,6 @@
+# Quiet-slice timing series, step 3: + early ASR at the pause (reused if the turn ends there).
+extends: Q2_lowcpu.yaml
+run: {name: Q3_preview}
+asr:
+  preview_silence_ms: 64
+  max_tokens_per_s: 8

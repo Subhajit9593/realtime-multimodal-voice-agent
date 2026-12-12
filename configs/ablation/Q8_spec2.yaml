@@ -1,0 +1,15 @@
+# Quiet-slice timing series, step 8 (workstream C): speculative end of turn v2.
+# At a 96 ms pause, if Smart Turn already gives P(complete) >= 0.3, start ASR + LLM + the first
+# TTS segment at once; that audio is held until the real end-of-turn decision, which can now
+# wait longer (300 ms, over the ~250 ms gaps inside a sentence) at no TTFAB cost if the
+# speculation was right. At most 3 speculations per user turn, none while the VAD lags.
+extends: Q5_merge.yaml
+run: {name: Q8_spec2}
+turn:
+  speculative_silence_ms: 96
+  speculative_threshold: 0.3
+  speculative_max: 3
+  speculative_max_lag_ms: 50
+  trigger_silence_ms: 300
+tts:
+  held_segments: 1

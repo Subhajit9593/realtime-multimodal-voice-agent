@@ -44,6 +44,28 @@ def load_results(run_dir: Path) -> list[dict[str, Any]]:
         return [json.loads(line) for line in f if line.strip()]
 
 
+def rescore(run_dir: Path, rows: list[dict[str, Any]]) -> int:
+    """Score the stored answers again with the current scorer; returns how many changed.
+
+    For runs made before a scorer fix. The clips come from the run's ``bench_args.json``
+    (relative paths are relative to the repo root, where the benches run).
+    """
+    from voice_agent.metrics.accuracy import score_multiple_choice
+
+    clips = Path(json.loads((run_dir / "bench_args.json").read_text())["clips"])
+    if not clips.is_absolute():
+        clips = Path(__file__).resolve().parents[1] / clips
+    changed = 0
+    for r in rows:
+        if r.get("status") != "ok":
+            continue
+        meta = json.loads((clips / r["clip_id"] / "meta.json").read_text())
+        sc = score_multiple_choice(r.get("answer") or "", meta["options"], meta["answer_id"])
+        changed += sc.correct != r.get("correct")
+        r["predicted_option"], r["correct"] = sc.predicted, sc.correct
+    return changed
+
+
 def pct(values: list[float]) -> dict[str, float]:
     a = np.asarray(values, dtype=float)
     return {
@@ -175,6 +197,49 @@ def fmt_pct_row(name: str, p: dict[str, float], share: float | None = None) -> s
     return f"| {name} | " + " | ".join(cells) + tail + " |"
 
 
+def transport_section(rows: list[dict[str, Any]]) -> list[str]:
+    """Network robustness counters summed over the clips (client and server side)."""
+    client = ("reconnects", "resent_frames", "lost_frames", "session_resets", "dup_audio_out")
+    server = ("connections", "gap_frames", "dup_audio", "malformed", "video_dropped", "out_dropped")
+    if not any(r.get("client_stats") for r in rows):
+        return []
+    cs = [r.get("client_stats") or {} for r in rows]
+    ss = [r.get("server_stats") or {} for r in rows]
+    tot = {k: sum(c.get(k, 0) for c in cs) for k in client}
+    tot |= {f"server {k}": sum(x.get(k, 0) for x in ss) for k in server}
+    return [
+        "## Transport (summed over clips)",
+        "",
+        "| " + " | ".join(tot) + " |",
+        "|" + "---|" * len(tot),
+        "| " + " | ".join(str(v) for v in tot.values()) + " |",
+        "",
+    ]
+
+
+def barge_in_section(rows: list[dict[str, Any]]) -> list[str]:
+    """Barge-in timing (``ws_bench --barge-in-after-s``): user speech start -> audio stopped."""
+    bis = [r["barge_in"] for r in rows if isinstance(r.get("barge_in"), dict)]
+    ok = [b for b in bis if b.get("status") == "ok"]
+    if not bis:
+        return []
+    lines = [
+        "## Barge-in (user speech start -> agent audio stopped at the client)",
+        "",
+        f"{len(ok)} of {len(bis)} interruptions measured; audio chunks after the interrupt: "
+        f"{sum(b.get('late_chunks') or 0 for b in bis)}.",
+        "",
+        "| ms | mean | p50 | p90 | p95 | max |",
+        "|---|---|---|---|---|---|",
+    ]
+    for key in ("detect_ms", "cancel_ms", "total_ms"):
+        p = pct([b[key] for b in ok if b.get(key) is not None])
+        if p:
+            cells = " | ".join(f"{p[k]:.0f}" for k in ("mean", "p50", "p90", "p95", "max"))
+            lines.append(f"| {key[:-3]} | {cells} |")
+    return [*lines, ""]
+
+
 def render(name: str, a: dict[str, Any], rows: list[dict[str, Any]]) -> str:
     lines = [f"# Benchmark report: {name}", ""]
     lines.append(
@@ -243,6 +308,8 @@ def render(name: str, a: dict[str, Any], rows: list[dict[str, Any]]) -> str:
             + (f"prompt mean {p['mean']:.0f} tokens." if p else "")
         )
     lines.append("")
+
+    lines += transport_section(rows) + barge_in_section(rows)
 
     if a.get("interference"):
         itf = a["interference"]
@@ -313,11 +380,18 @@ def main() -> None:
         help="periodic outside event in seconds, e.g. 15,0.3,2.9 for the GPU exporter poll; "
         "TTFAB is then also reported separately for turns that did not overlap it",
     )
+    ap.add_argument(
+        "--rescore",
+        action="store_true",
+        help="score the stored answers again with the current scorer (runs before a fix)",
+    )
     args = ap.parse_args()
 
     analyses = {}
     for d in args.run_dirs:
         rows = load_results(d)
+        if args.rescore:
+            print(f"{d.name}: {rescore(d, rows)} answers re-scored")
         a = analyse(rows)
         if args.poll:
             period, offset, duration = (float(x) for x in args.poll.split(","))

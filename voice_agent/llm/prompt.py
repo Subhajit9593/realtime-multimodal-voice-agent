@@ -4,7 +4,7 @@ Message layout (OpenAI chat format, which vLLM serves):
 
     system   - fixed instructions               (identical every turn -> prefix-cacheable)
     history  - last N (user, assistant) pairs   (text only; images are not repeated)
-    user     - [image, image, ..., question]    (current turn)
+    user     - [video chunks | images, question]  (current turn)
 
 Keeping the stable parts first matters for later optimisation: vLLM's prefix cache
 can only reuse an identical *prefix*.
@@ -15,10 +15,13 @@ from __future__ import annotations
 import base64
 from collections import deque
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import cv2
 import numpy as np
+
+if TYPE_CHECKING:
+    from voice_agent.vision.video import VideoItem
 
 
 @dataclass(frozen=True)
@@ -71,9 +74,12 @@ def build_messages(
     history: ConversationHistory,
     images: list[np.ndarray] | list[str],
     question: str,
+    videos: list[VideoItem] | None = None,
 ) -> list[dict[str, Any]]:
-    """Full message list for one turn (images as arrays or already-encoded data URLs)."""
-    content: list[dict[str, Any]] = [
+    """Full message list for one turn (images as arrays or already-encoded data URLs;
+    videos: see :mod:`voice_agent.vision.video`)."""
+    content: list[dict[str, Any]] = [v.part() for v in videos or []]
+    content += [
         {
             "type": "image_url",
             "image_url": {"url": img if isinstance(img, str) else image_to_data_url(img)},

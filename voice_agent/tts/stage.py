@@ -8,6 +8,8 @@
   synthesizes segments in order, so chunk ``index`` order is playback order.
 * Speculative turns (``turn.speculative_silence_ms``): the answer is synthesized at once,
   but its chunks are held until :class:`TurnConfirmed` and dropped if it is interrupted.
+  With ``tts.held_segments: N`` only the first N segments are synthesized before the
+  confirmation (the speech GPU is not spent on answers that may be cancelled).
 """
 
 from __future__ import annotations
@@ -65,6 +67,10 @@ class TTSStage:
             SpeechEnded, TurnConfirmed, name="tts.gate", maxsize=64, policy=DropPolicy.BLOCK
         )
         self._held: dict[int | None, list[Event]] = {}
+        # speculative turns: set when confirmed or interrupted (lets held segments go on)
+        self._release: dict[int | None, asyncio.Event] = {}
+        self.release_timeout_s = 10.0
+        self._abandoned: set[int | None] = set()  # held turns never confirmed in time
         # the segment being synthesized: abandoned (not awaited) if its turn is interrupted,
         # so the next turn's first segment does not wait behind a cancelled one
         self._inflight: tuple[int | None, asyncio.Task] | None = None
@@ -77,7 +83,10 @@ class TTSStage:
             async for ev in self.gate_sub:
                 if isinstance(ev, SpeechEnded) and ev.speculative:
                     self._held[ev.turn_id] = []
+                    self._release[ev.turn_id] = asyncio.Event()
                 elif isinstance(ev, TurnConfirmed):
+                    if (rel := self._release.pop(ev.turn_id, None)) is not None:
+                        rel.set()
                     for out in self._held.pop(ev.turn_id, None) or []:
                         await self.bus.publish(out)
         finally:
@@ -104,6 +113,8 @@ class TTSStage:
     def _on_interrupt(self, ev: Interrupt) -> None:
         self._segmenters.pop(ev.turn_id, None)  # queued segments are skipped by the worker
         self._held.pop(ev.turn_id, None)  # never confirmed: never heard
+        if (rel := self._release.pop(ev.turn_id, None)) is not None:
+            rel.set()  # a segment waiting for the confirmation moves on (and is skipped)
         if self._inflight is not None and self._inflight[0] == ev.turn_id:
             self._inflight[1].cancel()  # its worker thread finishes on its own; result dropped
 
@@ -145,13 +156,16 @@ class TTSStage:
         index: dict[int | None, int] = {}
         while True:
             turn_id, text = await self._jobs.get()
-            if turn_id in self.interrupts:
+            if turn_id in self.interrupts or turn_id in self._abandoned:
                 index.pop(turn_id, None)
                 continue
             if text is _DONE:
                 await self._emit(TTSDone(turn_id=turn_id, n_chunks=index.pop(turn_id, 0)))
                 continue
             i = index.get(turn_id, 0)
+            if not await self._may_synthesize(turn_id, i):
+                index.pop(turn_id, None)
+                continue
             task = asyncio.create_task(self._speak(turn_id, text, i))
             self._inflight = (turn_id, task)
             try:
@@ -164,6 +178,22 @@ class TTSStage:
             finally:
                 self._inflight = None
             index[turn_id] = i + 1
+
+    async def _may_synthesize(self, turn_id: int | None, index: int) -> bool:
+        """Held speculative turn: wait for its confirmation before segment ``held_segments``."""
+        rel = self._release.get(turn_id)
+        n = self.cfg.held_segments
+        if rel is not None and n is not None and index >= n and not rel.is_set():
+            try:
+                await asyncio.wait_for(rel.wait(), self.release_timeout_s)
+            except TimeoutError:
+                log.warning("turn %s: never confirmed; rest of the answer dropped", turn_id)
+                self._release.pop(turn_id, None)
+                self._held.pop(turn_id, None)
+                self._segmenters.pop(turn_id, None)
+                self._abandoned.add(turn_id)
+                return False
+        return turn_id not in self.interrupts
 
     async def _speak(self, turn_id: int | None, text: str, index: int) -> None:
         t_call = time.perf_counter()
@@ -190,5 +220,6 @@ class TTSStage:
                 sample_rate=self.cfg.sample_rate,
                 index=index,
                 text=text,
+                synth_ms=round(synth, 1),
             )
         )

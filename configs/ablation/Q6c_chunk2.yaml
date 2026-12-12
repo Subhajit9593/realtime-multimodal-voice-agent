@@ -1,0 +1,7 @@
+# Quiet-slice timing series, step 6c: + 2 s video chunks instead of 4 s: at the pause only the
+# newest chunk is new (at most 4 frames instead of 8). Window 16 s / 2 s chunks = up to 9 videos.
+extends: Q6b_wait.yaml
+run: {name: Q6c_chunk2}
+vision: {video_chunk_s: 2}
+llm:
+  server: {max_videos_per_prompt: 10}

@@ -1,0 +1,7 @@
+# Quiet-slice timing series, step 4: + TTS phrase cache for short first segments.
+extends: Q3_preview.yaml
+run: {name: Q4_cache}
+tts:
+  cache_size: 256
+  cache_max_words: 3
+  cache_warm: ["Yes.", "No.", "Yes,", "No,", "I see.", "There is", "There are", "It is"]

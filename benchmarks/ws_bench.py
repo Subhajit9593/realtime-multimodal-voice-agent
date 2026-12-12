@@ -120,6 +120,7 @@ async def run_clip(
         jitter_ms=args.jitter_ms,
         seed=run_idx,
         keepalive_s=tcfg.keepalive_s,
+        compression=tcfg.compression,
     )
     sent_ns: dict[int, int] = {}
     client.on_audio_sent = lambda seq, t: sent_ns.setdefault(seq, t) if seq == seq_end else None

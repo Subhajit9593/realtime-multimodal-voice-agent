@@ -1,0 +1,6 @@
+# Quiet-slice timing series, step 6b: + the answer waits (up to 500 ms) for the pause prewarm of
+# the same video input if it is still running, instead of computing the newest chunk a second
+# time next to it (Q6: LLM first token p50 152 ms vs 37 ms with images).
+extends: Q6_video.yaml
+run: {name: Q6b_wait}
+llm: {prewarm_wait_ms: 500}

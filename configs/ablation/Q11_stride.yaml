@@ -1,0 +1,10 @@
+# Quiet-slice timing series, step 11: + the video window start moves only every 16 s
+# (vision.video_stride_s). Q6-Q6c moved it with every chunk, which changes the first video of
+# the prompt, so vLLM recomputed all ~5k visual tokens (~1.2 s) at every chunk boundary and the
+# answers collided with it. Now each new chunk only extends the cached prefix; the full
+# recompute happens once per 16 s. The window is 16-32 s long (up to ~10k tokens, 17 videos).
+extends: Q6c_chunk2.yaml
+run: {name: Q11_stride}
+vision: {video_stride_s: 16}
+llm:
+  server: {max_videos_per_prompt: 18, max_model_len: 16384}

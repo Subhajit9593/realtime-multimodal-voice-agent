@@ -1,4 +1,5 @@
-# Phase 4: barge-in, on top of Phase 3.
+# Phase 4 (recommended): barge-in on top of Phase 3, nothing else (tests/test_config_tracer.py
+# checks this). Results: notes/phase4_results.md.
 extends: phase3.yaml
 
 run:
@@ -6,4 +7,4 @@ run:
 
 interrupt:
   barge_in: true              # user speech during an answer cancels it
-  barge_in_min_speech_ms: 96  # confirm a barge-in after 96 ms of speech (normal start: 250)
+  barge_in_min_speech_ms: 64  # confirm a barge-in after 64 ms of speech (normal start: 250)

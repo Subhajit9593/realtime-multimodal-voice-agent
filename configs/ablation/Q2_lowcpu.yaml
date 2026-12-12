@@ -1,0 +1,7 @@
+# Quiet-slice timing series, step 2: Q1_fast + lower CPU use (the account is capped at
+# 4 cores; over the cap every thread freezes until the next 100 ms period):
+# CUDA waits sleep instead of spinning, no WebSocket compression, single-threaded Kokoro ORT.
+extends: Q1_fast.yaml
+run: {name: Q2_lowcpu, cuda_blocking_sync: true}
+transport: {compression: false}
+tts: {ort_threads: 1}

@@ -94,7 +94,7 @@ class WhisperCT2:
         max_length = 448
         if self.cfg.max_tokens_per_s is not None:
             max_length = min(448, len(self.prompt) + 10 + int(self.cfg.max_tokens_per_s * dur_s))
-        t0 = time.perf_counter()
+        t0, c0, p0 = time.perf_counter(), time.thread_time(), time.process_time()
         result = self.model.generate(
             self._ct2.StorageView.from_array(np.ascontiguousarray(mel, dtype=np.float32)),
             [self.prompt],
@@ -106,9 +106,13 @@ class WhisperCT2:
         )[0]
         ms = (time.perf_counter() - t0) * 1000
         if ms > 300:
+            # CTranslate2 decodes in its own threads, so this thread only waits; process CPU
+            # far below wall time means the whole process was not running (e.g. CPU quota)
             log.warning(
-                "ASR slow: %.0f ms, %d tokens for %.1f s of audio (cap %d)",
-                ms, len(result.sequences_ids[0]), dur_s, max_length,
+                "ASR slow: %.0f ms (thread CPU %.0f, process CPU %.0f ms), %d tokens for %.1f s"
+                " of audio (cap %d)",
+                ms, (time.thread_time() - c0) * 1000, (time.process_time() - p0) * 1000,
+                len(result.sequences_ids[0]), dur_s, max_length,
             )  # fmt: skip
         text = self.tokenizer.decode(result.sequences_ids[0], skip_special_tokens=True).strip()
         return Transcription(text, float(result.no_speech_prob), float(result.scores[0]))

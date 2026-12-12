@@ -8,6 +8,10 @@ run:
   output_dir: runs          # relative to the repo root (git-ignored)
   log_level: INFO
   seed: 0
+  gil_switch_interval_ms: null  # [opt] the event loop gets the GIL back within this (CPython: 5)
+  cuda_blocking_sync: false     # [opt] CUDA waits sleep instead of spinning a CPU core
+  loop_watch_ms: 0              # diagnostics: log event-loop stalls longer than this (0 = off)
+  loop_watch_dump: false        # diagnostics: also dump every thread's stack during a stall
 
 audio:
   sample_rate: 16000        # server-side processing rate, mono int16
@@ -36,10 +40,17 @@ turn:
   device_index: 0
   cpu_threads: 4
   max_audio_s: 8.0
+  # [opt] speculative end of turn: start the answer at this pause; its audio is held until the
+  # turn is confirmed (and dropped if the user goes on)
+  speculative_silence_ms: null
+  speculative_threshold: null   # ... only if P(complete) is already >= this
+  speculative_max: null         # ... at most this many times per user turn
+  speculative_max_lag_ms: null  # ... never while the VAD lags real time by more than this
 
 interrupt:
   merge_window_s: 0.0       # [opt] user resumes within this time after an end of turn: merge
                             #       both parts, cancel the early answer (0 = off)
+  merge_audible: false      # [opt] merge even if the early answer was already audible
   barge_in: false           # [opt] user speech during the answer cancels it
   barge_in_min_speech_ms: null  # [opt] faster speech-start confirmation while answering
 
@@ -52,13 +63,15 @@ asr:
   beam_size: 1
   language: en
   streaming: false          # [opt] transcribe while the user is speaking
+  preview_silence_ms: null  # [opt] transcribe at this pause already; reused at the turn end
+  max_tokens_per_s: null    # guard: cap decoding (Whisper repetition loops on cut audio)
   filter_no_speech: false   # drop turns Whisper itself judges to contain no speech
   no_speech_threshold: 0.6
   logprob_threshold: -1.0
   no_speech_hard: 0.9
 
 vision:
-  frame_filter: none        # [opt] none | diff | ssim | hist | embed(unimplemented)
+  frame_filter: none        # [opt] none | diff | ssim | hist
   # Phase 2 knobs (ignored while frame_filter: none / selection: latest)
   thumb_size: 64
   diff_threshold: 4.0       # diff: keep if mean |gray diff| >= this
@@ -72,6 +85,11 @@ vision:
   frames_per_turn: 1        # baseline: one frame at end of utterance
   keyframe_buffer: 4
   max_pixels: 200704        # 448 x 448 -> ~256 image tokens for Qwen2.5-VL
+  input: images             # [opt] images | video (the recent stream as chunked video)
+  video_fps: 2.0            # video: frame rate
+  video_window_s: 16.0      # video: at least this much history
+  video_chunk_s: 4.0        # video: chunks aligned to stream time (finished ones stay cached)
+  video_stride_s: null      # video: the window start moves in these steps (null: one chunk)
 
 llm:
   model: Qwen/Qwen2.5-VL-7B-Instruct
@@ -80,6 +98,7 @@ llm:
   temperature: 0.2
   stream: false             # [opt] stream tokens
   prewarm: false            # [opt] at the user's pause, cache the image prefix in vLLM
+  prewarm_wait_ms: 0        # [opt] the answer waits up to this long for a running prewarm
   history_turns: 0          # [opt] conversation memory (turns kept)
   request_timeout_s: 30
   system_prompt: >-
@@ -94,6 +113,10 @@ llm:
     gpu_memory_utilization: 0.6
     enable_prefix_caching: true
     max_images_per_prompt: 4
+    max_videos_per_prompt: 0  # vision.input: video needs (window + stride) / chunk + 1
+    # OMP_NUM_THREADS for vLLM: torch's default (one thread per core) wakes ~128 threads per
+    # request, which on this account's 4-core CPU quota freezes every process (the agent too)
+    omp_threads: 1
     extra_args: []
 
 tts:
@@ -108,6 +131,14 @@ tts:
   first_min_words: 3        # streaming: shortest first segment (cut at , ; : . ! ?)
   min_words: 6              # streaming: later segments end at a sentence end ...
   max_words: 25             # ... or at a clause boundary once this long
+  first_force_words: null   # [opt] streaming: cut the first segment after this many words
+  held_segments: null       # speculative turns: segments synthesized before confirmation
+  cache_size: 0             # [opt] LRU cache of short synthesized segments (0 = off)
+  cache_max_words: 3
+  cache_warm: []            # phrases synthesized at start-up
+  ort_threads: null         # [opt] ONNX Runtime CPU threads (null: one spinning thread per core)
+  cudnn_conv_algo_search: EXHAUSTIVE  # ORT cuDNN convolution planning (DEFAULT/HEURISTIC: none)
+  cudnn_conv_use_max_workspace: true
   sample_rate: 24000
 
 transport:
@@ -122,6 +153,7 @@ transport:
   max_queue: 64             # incoming messages buffered per connection
   outbox_size: 512          # outgoing messages kept per session (oldest dropped)
   video_queue: 4            # JPEG frames waiting to be decoded (oldest dropped)
+  compression: true         # [opt] permessage-deflate (JPEGs barely shrink; false saves CPU)
   resend_buffer_s: 2.0      # client: audio kept for resending after a reconnect
   reconnect_max_s: 2.0      # client: longest wait between reconnect attempts
 

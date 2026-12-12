@@ -1,0 +1,13 @@
+# Quiet-slice timing series, step 6: + the stream as chunked video instead of 4 keyframes
+# (offline: 16 s of video 63.6% vs 4 keyframes 58.9%, notes/accuracy_results.md section 3).
+# Last 16 s at 2 fps in 4 s chunks aligned to stream time; finished chunks are pre-filled
+# while the user speaks, the newest one at the pause. vLLM must allow 8 videos per prompt.
+extends: Q5_merge.yaml
+run: {name: Q6_video}
+vision:
+  input: video
+  video_window_s: 16
+  video_chunk_s: 4
+  video_fps: 2
+llm:
+  server: {max_videos_per_prompt: 8}

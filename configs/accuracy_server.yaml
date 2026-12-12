@@ -1,0 +1,16 @@
+# vLLM server for the OFFLINE accuracy harness (benchmarks/accuracy_eval.py), not for timed runs:
+# video input (reference protocol: up to 24,576 video tokens), up to 16 images, local files.
+# Ran as host B: GPU 2, port 8002. Start: python scripts/serve_vlm.py --config <this file>
+extends: phase3.yaml
+llm:
+  server:
+    gpu: 2
+    port: 8002
+    max_model_len: 32768
+    gpu_memory_utilization: 0.85
+    max_images_per_prompt: 16
+    max_videos_per_prompt: 10  # chunked video (vision.input: video) needs window / chunk + 1
+    # encoder cache >= one full video (2 fps x 30 s ~ 19k tokens); default is 2048
+    extra_args: ["--allowed-local-media-path", "{repo}/../data",
+                 "--max-num-batched-tokens", "32768",
+                 "--api-server-count", "4"]  # video decoding is single-threaded per server

@@ -185,6 +185,7 @@ class TTSChunk(Event):
     sample_rate: int
     index: int
     text: str = ""
+    synth_ms: float | None = None  # time spent synthesizing it (diagnostics)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True, eq=False)

@@ -126,6 +126,8 @@ class LatencyTracer:
             tr.meta["llm_cancelled"] = ev.cancelled
         elif isinstance(ev, TTSChunk):
             tr.meta["tts_chunks"] = tr.meta.get("tts_chunks", 0) + 1
+            if ev.index == 0:  # the first segment: what was spoken first, and its cost
+                tr.meta.update(tts_first_text=ev.text, tts_first_synth_ms=ev.synth_ms)
         elif isinstance(ev, TTSDone):
             tr.meta["tts_cancelled"] = ev.cancelled
         elif isinstance(ev, TurnEnded):

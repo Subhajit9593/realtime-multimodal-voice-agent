@@ -79,8 +79,10 @@ class AgentClient:
         jitter_ms: float = 0.0,
         seed: int = 0,
         keepalive_s: float = 5.0,
+        compression: bool = True,
     ) -> None:
         self.url = url
+        self.compression = compression
         self.sample_rate = sample_rate
         self.frame_ms = frame_ms
         self.frame_s = frame_ms / 1000
@@ -240,6 +242,7 @@ class AgentClient:
                     ping_timeout=self.keepalive_s,
                     open_timeout=5.0,
                     close_timeout=2.0,
+                    compression="deflate" if self.compression else None,
                 ) as ws:
                     await self._handshake(ws)
                     backoff = 0.1

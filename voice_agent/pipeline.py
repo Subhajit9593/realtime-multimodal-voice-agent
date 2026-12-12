@@ -46,6 +46,10 @@ def load_engines(cfg: AppConfig) -> Engines:
 
     if cfg.run.gil_switch_interval_ms is not None:
         sys.setswitchinterval(cfg.run.gil_switch_interval_ms / 1000)
+    if cfg.run.cuda_blocking_sync:  # before any library creates a CUDA context
+        from voice_agent.core.gpu import set_blocking_sync
+
+        log.info("CUDA blocking sync: primary-context flags %s", set_blocking_sync())
 
     # Small CPU ops only (VAD windows, log-mel features). torch defaults to one thread
     # per core (128 on node1), which makes an 8 s spectrogram take seconds instead of 3 ms.
@@ -56,22 +60,21 @@ def load_engines(cfg: AppConfig) -> Engines:
     from voice_agent.vad.stage import SileroVAD
 
     vad = SileroVAD(cfg.audio.sample_rate)
-    asr = WhisperCT2(cfg.asr)
-    asr.warm_up()
-    tts = KokoroONNX(cfg.tts)
-    tts.warm_up()
+    asr, tts = WhisperCT2(cfg.asr), KokoroONNX(cfg.tts)
+    turn = None
+    if cfg.turn.detector == "smart_turn":
+        from voice_agent.turn.smart_turn import SmartTurn
+
+        turn = SmartTurn(cfg.turn)
+    for m in (asr, tts, turn):
+        if m is not None:
+            m.warm_up()
     tts_cache = None
     if cfg.tts.cache_size:
         from voice_agent.tts.cache import PhraseCache
 
         tts_cache = PhraseCache(tts.synthesize, cfg.tts.cache_size, cfg.tts.cache_max_words)
         tts_cache.warm(cfg.tts.cache_warm)
-    turn = None
-    if cfg.turn.detector == "smart_turn":
-        from voice_agent.turn.smart_turn import SmartTurn
-
-        turn = SmartTurn(cfg.turn)
-        turn.warm_up()
     return Engines(vad, asr, tts, turn, tts_cache)
 
 

@@ -1,0 +1,10 @@
+# Accuracy ablation P2: P1 + say that the images are webcam frames in time order.
+extends: ../phase3.yaml
+run: {name: acc_prompt_p2}
+llm:
+  system_prompt: >-
+    You are a helpful voice assistant that can see the user through their webcam.
+    The images are recent webcam frames in time order, oldest first; the last one is now.
+    Answer in one short spoken sentence. Do not use lists or markdown.
+    If the user offers choices, answer with exactly one of them, in its own words;
+    never list several choices.

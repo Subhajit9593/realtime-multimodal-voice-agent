@@ -56,8 +56,9 @@ class VLMClient:
         max_tokens: int,
         temperature: float,
         stream: bool,
+        extra: dict[str, Any] | None = None,
     ) -> AsyncIterator[str]:
-        """Yield the answer text, piece by piece."""
+        """Yield the answer text, piece by piece (``extra``: more request fields)."""
         assert self._session is not None, "use `async with VLMClient(...)`"
         body: dict[str, Any] = {
             "model": self.model,
@@ -68,6 +69,7 @@ class VLMClient:
         }
         if stream:
             body["stream_options"] = {"include_usage": True}
+        body.update(extra or {})
 
         async with self._session.post(self.url, json=body) as resp:
             if resp.status != 200:
