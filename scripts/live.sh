@@ -10,7 +10,11 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source ../env.sh
-export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
+# Once the weights are cached, run offline (no Hugging Face Hub checks at start-up). On a fresh
+# machine the first run downloads them (~16 GB). Set HF_HUB_OFFLINE=0 or 1 to choose yourself.
+if [ -z "${HF_HUB_OFFLINE:-}" ] && [ -d "$HF_HOME/hub/models--Qwen--Qwen2.5-VL-7B-Instruct" ]; then
+  export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
+fi
 CONFIG=${1:-configs/phase4.yaml}
 GPUS=${GPUS:-0,1}
 WEB_PORT=${WEB_PORT:-8080}

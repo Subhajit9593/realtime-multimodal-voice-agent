@@ -35,7 +35,10 @@ Tested on Rocky Linux 8.6 (glibc 2.28), NVIDIA RTX A6000, driver 570 (CUDA 12.8)
 ```bash
 bash scripts/setup_env.sh ../envs/py311      # Python 3.11 + torch 2.11 (cu129) + vLLM 0.25.1
 conda activate ../envs/py311
+cp env.example.sh ../env.sh                  # keeps caches and model weights next to the repo
 ```
+
+The model weights (~16 GB) are downloaded from Hugging Face on the first start.
 
 **Live demo (webcam + microphone).** `scripts/live.sh [CONFIG]` (default `configs/phase4.yaml`,
 GPUs `GPUS=0,1`) starts the vLLM server, the agent server and the browser client, and stops all
