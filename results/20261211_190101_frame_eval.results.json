@@ -1,0 +1,288 @@
+{
+  "baseline (none, latest 1)": {
+    "config": {
+      "frame_filter": "none",
+      "keyframe_buffer": 4
+    },
+    "frames_in": 16872,
+    "frames_kept": 16872,
+    "keep_ratio": 1.0,
+    "filter_ms_p50": 0.0,
+    "filter_ms_p95": 0.0,
+    "tokens_per_turn": 252.0,
+    "images_per_turn": 1.0,
+    "span_s": 0.0,
+    "dropped_psnr_mean": null,
+    "dropped_close_pct": null
+  },
+  "none + spread4/8s": {
+    "config": {
+      "keyframe_buffer": 16,
+      "frames_per_turn": 4,
+      "selection": "spread",
+      "window_s": 8.0,
+      "frame_filter": "none"
+    },
+    "frames_in": 16872,
+    "frames_kept": 16872,
+    "keep_ratio": 1.0,
+    "filter_ms_p50": 0.0,
+    "filter_ms_p95": 0.0,
+    "tokens_per_turn": 1008.0,
+    "images_per_turn": 4.0,
+    "span_s": 1.0,
+    "dropped_psnr_mean": null,
+    "dropped_close_pct": null
+  },
+  "diff>=1, hb2s": {
+    "config": {
+      "keyframe_buffer": 16,
+      "frames_per_turn": 4,
+      "selection": "spread",
+      "window_s": 8.0,
+      "frame_filter": "diff",
+      "diff_threshold": 1.0,
+      "max_interval_s": 2.0
+    },
+    "frames_in": 16872,
+    "frames_kept": 14553,
+    "keep_ratio": 0.8625533428165008,
+    "filter_ms_p50": 0.9139238391071558,
+    "filter_ms_p95": 0.96229815389961,
+    "tokens_per_turn": 1008.0,
+    "images_per_turn": 4.0,
+    "span_s": 1.4148148148148147,
+    "dropped_psnr_mean": 38.08748699184805,
+    "dropped_close_pct": 100.0
+  },
+  "diff>=2, hb2s": {
+    "config": {
+      "keyframe_buffer": 16,
+      "frames_per_turn": 4,
+      "selection": "spread",
+      "window_s": 8.0,
+      "frame_filter": "diff",
+      "diff_threshold": 2.0,
+      "max_interval_s": 2.0
+    },
+    "frames_in": 16872,
+    "frames_kept": 11526,
+    "keep_ratio": 0.6831436699857752,
+    "filter_ms_p50": 0.8355149766430259,
+    "filter_ms_p95": 1.1724375421181321,
+    "tokens_per_turn": 1008.0,
+    "images_per_turn": 4.0,
+    "span_s": 2.2055555555555566,
+    "dropped_psnr_mean": 33.75562329418921,
+    "dropped_close_pct": 100.0
+  },
+  "diff>=4, hb2s": {
+    "config": {
+      "keyframe_buffer": 16,
+      "frames_per_turn": 4,
+      "selection": "spread",
+      "window_s": 8.0,
+      "frame_filter": "diff",
+      "diff_threshold": 4.0,
+      "max_interval_s": 2.0
+    },
+    "frames_in": 16872,
+    "frames_kept": 7315,
+    "keep_ratio": 0.43355855855855857,
+    "filter_ms_p50": 0.8540939306840301,
+    "filter_ms_p95": 0.9688570280559361,
+    "tokens_per_turn": 1008.0,
+    "images_per_turn": 4.0,
+    "span_s": 3.731481481481482,
+    "dropped_psnr_mean": 29.318857471421396,
+    "dropped_close_pct": 95.6890237522235
+  },
+  "diff>=8, hb2s": {
+    "config": {
+      "keyframe_buffer": 16,
+      "frames_per_turn": 4,
+      "selection": "spread",
+      "window_s": 8.0,
+      "frame_filter": "diff",
+      "diff_threshold": 8.0,
+      "max_interval_s": 2.0
+    },
+    "frames_in": 16872,
+    "frames_kept": 3393,
+    "keep_ratio": 0.20110241820768138,
+    "filter_ms_p50": 0.843209563754499,
+    "filter_ms_p95": 1.1802770080976188,
+    "tokens_per_turn": 1008.0,
+    "images_per_turn": 4.0,
+    "span_s": 5.63148148148148,
+    "dropped_psnr_mean": 25.142241374522957,
+    "dropped_close_pct": 38.05178425699236
+  },
+  "diff>=4, no hb": {
+    "config": {
+      "keyframe_buffer": 16,
+      "frames_per_turn": 4,
+      "selection": "spread",
+      "window_s": 8.0,
+      "frame_filter": "diff",
+      "diff_threshold": 4.0
+    },
+    "frames_in": 16872,
+    "frames_kept": 7291,
+    "keep_ratio": 0.43213608345187293,
+    "filter_ms_p50": 0.8257250301539898,
+    "filter_ms_p95": 0.8556890650652349,
+    "tokens_per_turn": 1008.0,
+    "images_per_turn": 4.0,
+    "span_s": 3.699999999999999,
+    "dropped_psnr_mean": 29.198976110386795,
+    "dropped_close_pct": 95.62676129840308
+  },
+  "ssim<0.98, hb2s": {
+    "config": {
+      "keyframe_buffer": 16,
+      "frames_per_turn": 4,
+      "selection": "spread",
+      "window_s": 8.0,
+      "frame_filter": "ssim",
+      "ssim_threshold": 0.98,
+      "max_interval_s": 2.0
+    },
+    "frames_in": 16872,
+    "frames_kept": 6822,
+    "keep_ratio": 0.4043385490753912,
+    "filter_ms_p50": 0.8870039600878954,
+    "filter_ms_p95": 0.9839139995165169,
+    "tokens_per_turn": 1008.0,
+    "images_per_turn": 4.0,
+    "span_s": 4.101851851851852,
+    "dropped_psnr_mean": 28.452322895690216,
+    "dropped_close_pct": 85.04477611940298
+  },
+  "ssim<0.95, hb2s": {
+    "config": {
+      "keyframe_buffer": 16,
+      "frames_per_turn": 4,
+      "selection": "spread",
+      "window_s": 8.0,
+      "frame_filter": "ssim",
+      "ssim_threshold": 0.95,
+      "max_interval_s": 2.0
+    },
+    "frames_in": 16872,
+    "frames_kept": 3425,
+    "keep_ratio": 0.2029990516832622,
+    "filter_ms_p50": 0.9441490983590484,
+    "filter_ms_p95": 0.9985981858335435,
+    "tokens_per_turn": 1008.0,
+    "images_per_turn": 4.0,
+    "span_s": 6.018518518518522,
+    "dropped_psnr_mean": 25.041455365077297,
+    "dropped_close_pct": 39.45117870156912
+  },
+  "ssim<0.9, hb2s": {
+    "config": {
+      "keyframe_buffer": 16,
+      "frames_per_turn": 4,
+      "selection": "spread",
+      "window_s": 8.0,
+      "frame_filter": "ssim",
+      "ssim_threshold": 0.9,
+      "max_interval_s": 2.0
+    },
+    "frames_in": 16872,
+    "frames_kept": 1658,
+    "keep_ratio": 0.09826932195353248,
+    "filter_ms_p50": 0.882465043105185,
+    "filter_ms_p95": 0.9165830328129232,
+    "tokens_per_turn": 1008.0,
+    "images_per_turn": 4.0,
+    "span_s": 6.4481481481481495,
+    "dropped_psnr_mean": 23.006991605290526,
+    "dropped_close_pct": 22.41356645195215
+  },
+  "ssim<0.8, hb2s": {
+    "config": {
+      "keyframe_buffer": 16,
+      "frames_per_turn": 4,
+      "selection": "spread",
+      "window_s": 8.0,
+      "frame_filter": "ssim",
+      "ssim_threshold": 0.8,
+      "max_interval_s": 2.0
+    },
+    "frames_in": 16872,
+    "frames_kept": 841,
+    "keep_ratio": 0.049845898530109053,
+    "filter_ms_p50": 0.8788141421973705,
+    "filter_ms_p95": 0.8970628725364804,
+    "tokens_per_turn": 1008.0,
+    "images_per_turn": 4.0,
+    "span_s": 7.424074074074074,
+    "dropped_psnr_mean": 21.796133970112216,
+    "dropped_close_pct": 19.53090886407585
+  },
+  "hist>=0.03, hb2s": {
+    "config": {
+      "keyframe_buffer": 16,
+      "frames_per_turn": 4,
+      "selection": "spread",
+      "window_s": 8.0,
+      "frame_filter": "hist",
+      "hist_threshold": 0.03,
+      "max_interval_s": 2.0
+    },
+    "frames_in": 16872,
+    "frames_kept": 3690,
+    "keep_ratio": 0.21870554765291608,
+    "filter_ms_p50": 0.8745394879952073,
+    "filter_ms_p95": 0.8935028919950128,
+    "tokens_per_turn": 1008.0,
+    "images_per_turn": 4.0,
+    "span_s": 5.777777777777778,
+    "dropped_psnr_mean": 25.546325274233418,
+    "dropped_close_pct": 45.98695190411167
+  },
+  "hist>=0.06, hb2s": {
+    "config": {
+      "keyframe_buffer": 16,
+      "frames_per_turn": 4,
+      "selection": "spread",
+      "window_s": 8.0,
+      "frame_filter": "hist",
+      "hist_threshold": 0.06,
+      "max_interval_s": 2.0
+    },
+    "frames_in": 16872,
+    "frames_kept": 1514,
+    "keep_ratio": 0.08973447131341868,
+    "filter_ms_p50": 0.7598605006933212,
+    "filter_ms_p95": 0.8869589306414127,
+    "tokens_per_turn": 1008.0,
+    "images_per_turn": 4.0,
+    "span_s": 6.922222222222222,
+    "dropped_psnr_mean": 22.625038024055677,
+    "dropped_close_pct": 23.238702956114075
+  },
+  "hist>=0.12, hb2s": {
+    "config": {
+      "keyframe_buffer": 16,
+      "frames_per_turn": 4,
+      "selection": "spread",
+      "window_s": 8.0,
+      "frame_filter": "hist",
+      "hist_threshold": 0.12,
+      "max_interval_s": 2.0
+    },
+    "frames_in": 16872,
+    "frames_kept": 722,
+    "keep_ratio": 0.04279279279279279,
+    "filter_ms_p50": 0.8669140515848994,
+    "filter_ms_p95": 0.8996999589726326,
+    "tokens_per_turn": 1008.0,
+    "images_per_turn": 4.0,
+    "span_s": 7.327777777777778,
+    "dropped_psnr_mean": 21.330089802113125,
+    "dropped_close_pct": 18.600619195046438
+  }
+}

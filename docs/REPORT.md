@@ -85,7 +85,7 @@ flowchart LR
 - **Ablation by configuration.**
   - One validated config (`configs/default.yaml`, pydantic). Every optimisation is a flag, off in the baseline.
   - `configs/phase1..4.yaml` layer the flags phase by phase. `configs/ablation/*.yaml` hold every measured step as an `extends:` chain.
-  - `tests/test_config_tracer.py` asserts that `phase3.yaml` and `phase4.yaml` resolve to exactly the last measured ablation steps (Q32, Q32b).
+  - `tests/test_config_tracer.py` asserts that `phase3.yaml` and `phase4.yaml` resolve to exactly the last measured ablation steps (Q33, Q33b).
 
 **Code size.** `voice_agent/` has 6.6k lines across `core`, `transport`, `vad`, `turn`, `asr`,
 `vision`, `llm`, `tts`, `metrics`, `pipeline.py` and `server.py`.
@@ -541,6 +541,7 @@ the other 35 were stopped within 124 ms.
 | container | `docker/Dockerfile` + `docker/entrypoint.sh`: runs the same `scripts/setup_env.sh`, then vLLM, the agent server and the browser client (not built on the development cluster, which has no Docker) |
 | environment template, data build | `env.example.sh`; README "Data" (every set is built from public CC BY 4.0 data by a script) |
 | result files of every cited run (`runs/` itself is not tracked) | `results/` (`scripts/export_results.py`: the `report.py` output and the resolved config of each run) |
+| offline evaluation runs (exported to `results/` like the benchmark runs) | VAD / end of turn: runs/20261211_183839_final_turn_eval_conv (conversational), runs/20261211_183912_final_vad_eval (read speech); frame filter: runs/20261211_190101_frame_eval; accuracy (401 questions): runs/20261212_011553_acc_ref_valid401, runs/20261212_014041_acc_D2_streamvideo_untilend, runs/20261212_015737_acc_D6_live_K4_w8, runs/20261212_063142_acc_VJ16s16c2_letter, runs/20261212_071915_acc_VJ16s16c2f1_letter, runs/20261212_071315_acc_VJ16s16c2f1_voice, runs/20261212_073413_acc_VJ16s16c2f1_asr, runs/20261214_122655_acc_VJ16_asr_reuse150, runs/20261214_185059_acc_C3r_choice_asr_hard_reuse |
 | demo video (59 s, submitted separately as `demo.mp4`) | recorded with `ws_session_bench.py --record` through the real agent server with the final `phase4.yaml`, rendered by `benchmarks/render_demo.py`: (1) conversation memory, answers heard after 429 / 378 / 349 ms, "What was my first question?" → "Your first question was about what the person is preparing."; (2) barge-in, the answer cut 107 ms after the user starts talking (96 ms to confirm speech, 11 ms cancel + network), the new question answered in 423 ms. A replay of synthesised questions over Perception Test video, not a live webcam (the video says so) |
 
 **Quality.**

@@ -21,6 +21,7 @@ const S = {
   capT: new Float64Array(CAP_N),              // abs frame -> performance.now() when the worklet sent it
   pendingBarge: null,                         // interrupt waiting for the new speech's start time
   resp: [], barge: [],                        // measured response / barge-in stop times (ms)
+  srv: [], tok: [], marks: new Map(),         // server: voice out / first token (ms); "session/turn" -> marks
 };
 
 // ---------- live timing (measured here, in the browser) ----------
@@ -38,16 +39,25 @@ function heardAt(ctxT) {
   return performance.now() + (ctxT - S.ctx.currentTime + (S.ctx.outputLatency || 0)) * 1000;
 }
 const median = (a) => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+// server timeline of a turn (ms after the end of your speech), in the order it happened
+const MARK_NAMES = { FinalTranscript: "text", LLMToken: "first token", TurnConfirmed: "turn confirmed", AudioOutSent: "voice out" };
 function renderSummary() {
-  const r = S.resp, b = S.barge, f = (v) => (v == null ? "-" : v.toFixed(0));
-  $("rLast").textContent = r.length ? f(r[r.length - 1]) : "-";
-  $("rStats").textContent = r.length
-    ? `median ${f(median(r))} ms · ${r.filter((v) => v < 500).length} of ${r.length} under 500 ms`
-    : "talk, then pause: the time from your last word to the agent's first word shows here";
-  $("bLast").textContent = b.length ? f(b[b.length - 1]) : "-";
+  const f = (v) => (v == null ? "-" : v.toFixed(0)), last = (a) => (a.length ? f(a[a.length - 1]) : "-");
+  const stats = (a, lim) => `median ${f(median(a))} ms · ${a.filter((v) => v < lim).length} of ${a.length} under ${lim} ms`;
+  const s = S.srv, k = S.tok, r = S.resp, b = S.barge;
+  $("sLast").textContent = last(s);
+  $("sStats").textContent = s.length ? stats(s, 500) : "talk, then pause: the server's time shows here";
+  $("tLast").textContent = last(k);
+  $("tStats").textContent = k.length ? `median ${f(median(k))} ms` : "";
+  const mk = [...S.marks.values()].pop();
+  $("tline").textContent = mk
+    ? "last turn: " + Object.keys(MARK_NAMES).filter((n) => mk[n] != null).sort((x, y) => mk[x] - mk[y])
+      .map((n) => `${MARK_NAMES[n]} +${f(mk[n])}`).join(" → ") + " ms"
+    : "";
+  $("rStats").textContent = r.length ? `you hear the answer: last ${last(r)} ms · ${stats(r, 500)}` : "you hear the answer: -";
   $("bStats").textContent = b.length
-    ? `median ${f(median(b))} ms · ${b.filter((v) => v < 150).length} of ${b.length} under 150 ms`
-    : "talk over an answer (phase4 config) to measure how fast it stops";
+    ? `barge-in, answer goes silent: last ${last(b)} ms · ${stats(b, 150)}`
+    : "barge-in: talk over an answer (phase4 config) to measure how fast it stops";
 }
 
 const log = (m) => { const el = $("log"); el.textContent += `${new Date().toLocaleTimeString()} ${m}\n`; el.scrollTop = el.scrollHeight; };
@@ -211,7 +221,20 @@ function onEvent(m) {
   else if (m.name === "turn_ended") { if (m.cancelled) t.el.classList.add("cancelled"); t.h.textContent = `turn ${m.turn_id}${m.cancelled ? " (interrupted)" : ""}`; }
   updateLat(m.turn_id, {});
 }
-function onMetrics(m) { updateLat(m.turn_id, m.stages_ms || {}); }
+// the server's row for a finished turn: its times exclude the network and the browser
+function onMetrics(m) {
+  const st = m.stages_ms || {}, mk = m.marks_ms || {}, key = `${S.sessionId}/${m.turn_id}`;
+  const first = !S.marks.has(key); // one row per turn; a reconnect starts new turn ids
+  S.marks.set(key, mk);
+  const tok = mk.LLMToken ?? null, out = st.ttfab_server ?? null;
+  if (first && out != null) {
+    S.srv.push(out);
+    if (tok != null) S.tok.push(tok);
+    log(`turn ${m.turn_id}: server: first token ${tok == null ? "-" : tok.toFixed(0)} ms, voice out ${out.toFixed(0)} ms after you stopped`);
+  }
+  updateLat(m.turn_id, { ttfab_server: out, token_at: tok, ...st });
+  renderSummary();
+}
 function updateLat(turn, stages) {
   const row = S.lat.get(turn) || { client: {} };
   for (const [k, v] of Object.entries(stages)) if (v != null || !(k in row)) row[k] = v; // keep numbers
@@ -219,18 +242,22 @@ function updateLat(turn, stages) {
   for (const k of Object.keys(stages)) if (!S.latKeys.includes(k)) S.latKeys.push(k);
   renderLat();
 }
-// client columns first: what you experience; then the server's own stage timings
-const CLIENT_COLS = { response: "response (you stop → you hear)", bargeIn: "barge-in stop" };
+// server columns first (no network): voice out and first token, then the server's stage
+// durations; the browser's own measurements (network and playback included) come last
+const SERVER_COLS = { ttfab_server: "voice out (server)", token_at: "first token (server)" };
+const CLIENT_COLS = { response: "you hear it (browser)", bargeIn: "barge-in stop (browser)" };
+const LIMITS = { ttfab_server: 500, response: 500, bargeIn: 150 };
 function renderLat() {
-  const cols = [...Object.keys(CLIENT_COLS), ...S.latKeys];
-  $("lat").tHead.innerHTML = `<tr><th>turn</th>${cols.map((c) => `<th>${CLIENT_COLS[c] || c}</th>`).join("")}</tr>`;
+  const head = Object.keys(SERVER_COLS);
+  const cols = [...head, ...S.latKeys.filter((k) => !head.includes(k)), ...Object.keys(CLIENT_COLS)];
+  $("lat").tHead.innerHTML = `<tr><th>turn</th>${cols.map((c) => `<th>${SERVER_COLS[c] || CLIENT_COLS[c] || c}</th>`).join("")}</tr>`;
   const rows = [...S.lat.keys()].sort((a, b) => b - a).map((id) => {
     const r = S.lat.get(id), t = S.turns.get(id);
     const cell = (c) => {
       const v = c in CLIENT_COLS ? t?.[c] : r[c];
       if (typeof v !== "number") return v ?? "";
-      const bad = (c === "response" && v >= 500) || (c === "bargeIn" && v >= 150);
-      return c in CLIENT_COLS ? `<b style="color:var(${bad ? "--warn" : "--ok"})">${v.toFixed(0)}</b>` : v.toFixed(0);
+      if (!(c in LIMITS)) return v.toFixed(0);
+      return `<b style="color:var(${v >= LIMITS[c] ? "--warn" : "--ok"})">${v.toFixed(0)}</b>`;
     };
     return `<tr><td>${id}</td>${cols.map((c) => `<td>${cell(c)}</td>`).join("")}</tr>`;
   });
@@ -258,6 +285,7 @@ function saveResults() {
   const rows = [...S.turns.entries()].sort((a, b) => a[0] - b[0]).map(([id, t]) => ({
     turn: id, you: t.you, agent: t.agent, response_ms: t.response, barge_in_ms: t.bargeIn,
     server_stages_ms: S.lat.get(id) && Object.fromEntries(Object.entries(S.lat.get(id)).filter(([k]) => k !== "client")),
+    server_marks_ms: S.marks.get(`${S.sessionId}/${id}`),
   }));
   const blob = new Blob([JSON.stringify({ saved: new Date().toISOString(), turns: rows }, null, 1)], { type: "application/json" });
   const a = document.createElement("a");

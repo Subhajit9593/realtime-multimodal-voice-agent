@@ -1,0 +1,316 @@
+{
+ "meta": {
+  "n_sessions": 36,
+  "minutes": 26.487166666666667,
+  "n_turns": 144,
+  "n_holds": 81,
+  "n_distractors": 36
+ },
+ "vad": {
+  "all": {
+   "precision": 0.9811206281227695,
+   "recall": 0.9542172856646998,
+   "f1": 0.9674819637515396,
+   "tp": 27491.0,
+   "fp": 529.0,
+   "fn": 1319.0
+  },
+  "clean": {
+   "precision": 0.9842016806722689,
+   "recall": 0.9667620515078142,
+   "f1": 0.9754039198267725,
+   "tp": 8784.0,
+   "fp": 141.0,
+   "fn": 302.0
+  },
+  "kitchen20": {
+   "precision": 0.9779288599862055,
+   "recall": 0.9559815064534771,
+   "f1": 0.9668306463396814,
+   "tp": 9925.0,
+   "fp": 224.0,
+   "fn": 457.0
+  },
+  "pink10": {
+   "precision": 0.981667784484686,
+   "recall": 0.9400556625990152,
+   "f1": 0.9604111986001749,
+   "tp": 8782.0,
+   "fp": 164.0,
+   "fn": 560.0
+  }
+ },
+ "settings": [
+  {
+   "name": "baseline",
+   "overrides": [
+    "configs/default.yaml"
+   ],
+   "all": {
+    "turns": 144,
+    "cutoff_rate": 0.5277777777777778,
+    "cutoff_rate_at_holds": 0.9012345679012346,
+    "missed_rate": 0.0,
+    "dropped_rate": 0.0,
+    "false_turns_per_min": 1.0571157101237707,
+    "false_noise": 1,
+    "false_distant": 27,
+    "rejected_noise": 0,
+    "rejected_distant": 0,
+    "end_reasons": {
+     "silence": 144
+    },
+    "delay_mean_ms": 560.7361111111077,
+    "delay_p50_ms": 562.9999999999998,
+    "delay_p90_ms": 682.0999999999998,
+    "delay_p95_ms": 712.7000000000005
+   },
+   "by_condition": {
+    "clean": {
+     "turns": 48,
+     "cutoff_rate": 0.5625,
+     "cutoff_rate_at_holds": 0.896551724137931,
+     "missed_rate": 0.0,
+     "dropped_rate": 0.0,
+     "false_turns_per_min": 1.51895480330509,
+     "false_noise": 0,
+     "false_distant": 13,
+     "rejected_noise": 0,
+     "rejected_distant": 0,
+     "end_reasons": {
+      "silence": 48
+     },
+     "delay_mean_ms": 545.4583333333303,
+     "delay_p50_ms": 558.4999999999951,
+     "delay_p90_ms": 645.9999999999955,
+     "delay_p95_ms": 692.8500000000007
+    },
+    "kitchen20": {
+     "turns": 48,
+     "cutoff_rate": 0.4791666666666667,
+     "cutoff_rate_at_holds": 0.9166666666666666,
+     "missed_rate": 0.0,
+     "dropped_rate": 0.0,
+     "false_turns_per_min": 1.6318863336772385,
+     "false_noise": 1,
+     "false_distant": 14,
+     "rejected_noise": 0,
+     "rejected_distant": 0,
+     "end_reasons": {
+      "silence": 48
+     },
+     "delay_mean_ms": 593.4166666666634,
+     "delay_p50_ms": 571.9999999999939,
+     "delay_p90_ms": 703.0999999999857,
+     "delay_p95_ms": 724.2999999999965
+    },
+    "pink10": {
+     "turns": 48,
+     "cutoff_rate": 0.5416666666666666,
+     "cutoff_rate_at_holds": 0.8928571428571429,
+     "missed_rate": 0.0,
+     "dropped_rate": 0.0,
+     "false_turns_per_min": 0.0,
+     "false_noise": 0,
+     "false_distant": 0,
+     "rejected_noise": 0,
+     "rejected_distant": 0,
+     "end_reasons": {
+      "silence": 48
+     },
+     "delay_mean_ms": 543.3333333333293,
+     "delay_p50_ms": 562.499999999993,
+     "delay_p90_ms": 659.8999999999986,
+     "delay_p95_ms": 708.5499999999993
+    }
+   }
+  },
+  {
+   "name": "phase1_no_gate",
+   "overrides": [
+    "configs/phase1.yaml",
+    "vad.min_level_dbfs=null"
+   ],
+   "all": {
+    "turns": 144,
+    "cutoff_rate": 0.22916666666666666,
+    "cutoff_rate_at_holds": 0.08641975308641975,
+    "missed_rate": 0.013888888888888888,
+    "dropped_rate": 0.0,
+    "false_turns_per_min": 0.604066120070726,
+    "false_noise": 1,
+    "false_distant": 15,
+    "rejected_noise": 0,
+    "rejected_distant": 0,
+    "end_reasons": {
+     "model": 124,
+     "silence": 18
+    },
+    "delay_mean_ms": 331.26096892920515,
+    "delay_p50_ms": 285.40535158849957,
+    "delay_p90_ms": 542.2999999999996,
+    "delay_p95_ms": 616.4999999999993
+   },
+   "by_condition": {
+    "clean": {
+     "turns": 48,
+     "cutoff_rate": 0.0625,
+     "cutoff_rate_at_holds": 0.0,
+     "missed_rate": 0.041666666666666664,
+     "dropped_rate": 0.0,
+     "false_turns_per_min": 0.8178987402412023,
+     "false_noise": 0,
+     "false_distant": 7,
+     "rejected_noise": 0,
+     "rejected_distant": 0,
+     "end_reasons": {
+      "model": 37,
+      "silence": 9
+     },
+     "delay_mean_ms": 338.4428978968455,
+     "delay_p50_ms": 279.43347706459497,
+     "delay_p90_ms": 581.4999999999983,
+     "delay_p95_ms": 650.5000000000002
+    },
+    "kitchen20": {
+     "turns": 48,
+     "cutoff_rate": 0.2708333333333333,
+     "cutoff_rate_at_holds": 0.041666666666666664,
+     "missed_rate": 0.0,
+     "dropped_rate": 0.0,
+     "false_turns_per_min": 0.979131800206343,
+     "false_noise": 1,
+     "false_distant": 8,
+     "rejected_noise": 0,
+     "rejected_distant": 0,
+     "end_reasons": {
+      "model": 42,
+      "silence": 6
+     },
+     "delay_mean_ms": 357.439395420288,
+     "delay_p50_ms": 299.57701110280664,
+     "delay_p90_ms": 479.0999999999996,
+     "delay_p95_ms": 591.7499999999999
+    },
+    "pink10": {
+     "turns": 48,
+     "cutoff_rate": 0.3541666666666667,
+     "cutoff_rate_at_holds": 0.21428571428571427,
+     "missed_rate": 0.0,
+     "dropped_rate": 0.0,
+     "false_turns_per_min": 0.0,
+     "false_noise": 0,
+     "false_distant": 0,
+     "rejected_noise": 0,
+     "rejected_distant": 0,
+     "end_reasons": {
+      "model": 45,
+      "silence": 3
+     },
+     "delay_mean_ms": 298.1998605108001,
+     "delay_p50_ms": 285.8649770086643,
+     "delay_p90_ms": 428.4074876863461,
+     "delay_p95_ms": 528.5336250118738
+    }
+   },
+   "turn_check_ms": {
+    "n": 322,
+    "p50": 4.419146454893053,
+    "p95": 5.987805512268095
+   }
+  },
+  {
+   "name": "phase1",
+   "overrides": [
+    "configs/phase1.yaml"
+   ],
+   "all": {
+    "turns": 144,
+    "cutoff_rate": 0.22916666666666666,
+    "cutoff_rate_at_holds": 0.08641975308641975,
+    "missed_rate": 0.013888888888888888,
+    "dropped_rate": 0.0,
+    "false_turns_per_min": 0.1510165300176815,
+    "false_noise": 1,
+    "false_distant": 3,
+    "rejected_noise": 0,
+    "rejected_distant": 12,
+    "end_reasons": {
+     "model": 124,
+     "silence": 18
+    },
+    "delay_mean_ms": 331.3487806949252,
+    "delay_p50_ms": 285.49151091742965,
+    "delay_p90_ms": 542.2999999999996,
+    "delay_p95_ms": 616.4999999999993
+   },
+   "by_condition": {
+    "clean": {
+     "turns": 48,
+     "cutoff_rate": 0.0625,
+     "cutoff_rate_at_holds": 0.0,
+     "missed_rate": 0.041666666666666664,
+     "dropped_rate": 0.0,
+     "false_turns_per_min": 0.0,
+     "false_noise": 0,
+     "false_distant": 0,
+     "rejected_noise": 0,
+     "rejected_distant": 7,
+     "end_reasons": {
+      "model": 37,
+      "silence": 9
+     },
+     "delay_mean_ms": 338.5099683220096,
+     "delay_p50_ms": 279.52562607824837,
+     "delay_p90_ms": 581.4999999999983,
+     "delay_p95_ms": 650.5000000000002
+    },
+    "kitchen20": {
+     "turns": 48,
+     "cutoff_rate": 0.2708333333333333,
+     "cutoff_rate_at_holds": 0.041666666666666664,
+     "missed_rate": 0.0,
+     "dropped_rate": 0.0,
+     "false_turns_per_min": 0.4351696889805969,
+     "false_noise": 1,
+     "false_distant": 3,
+     "rejected_noise": 0,
+     "rejected_distant": 5,
+     "end_reasons": {
+      "model": 42,
+      "silence": 6
+     },
+     "delay_mean_ms": 357.47310410245535,
+     "delay_p50_ms": 299.8522889846897,
+     "delay_p90_ms": 479.0999999999996,
+     "delay_p95_ms": 591.7499999999999
+    },
+    "pink10": {
+     "turns": 48,
+     "cutoff_rate": 0.3541666666666667,
+     "cutoff_rate_at_holds": 0.21428571428571427,
+     "missed_rate": 0.0,
+     "dropped_rate": 0.0,
+     "false_turns_per_min": 0.0,
+     "false_noise": 0,
+     "false_distant": 0,
+     "rejected_noise": 0,
+     "rejected_distant": 0,
+     "end_reasons": {
+      "model": 45,
+      "silence": 3
+     },
+     "delay_mean_ms": 298.3616524781058,
+     "delay_p50_ms": 285.980925970712,
+     "delay_p90_ms": 428.528989333282,
+     "delay_p95_ms": 528.5513490001498
+    }
+   },
+   "turn_check_ms": {
+    "n": 322,
+    "p50": 4.537365981377661,
+    "p95": 6.161737360525876
+   }
+  }
+ ]
+}

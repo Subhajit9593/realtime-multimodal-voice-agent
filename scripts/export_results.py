@@ -1,12 +1,13 @@
-"""Copy the readable results of every run directory cited in README.md / docs/REPORT.md into
-``results/`` (tracked by git; ``runs/`` is not: it holds raw traces, logs and audio stats).
+"""Copy the readable results of every run directory cited in README.md, docs/REPORT.md or
+docs/BENCHMARKS.md into ``results/`` (tracked by git; ``runs/`` is not: it holds raw traces,
+logs and audio stats).
 
 For each cited benchmark run: ``results/<run>.md`` (``benchmarks/report.py`` with the
 GPU-monitor poll split) and ``results/<run>.config.yaml`` (the server's resolved config). For
 each offline accuracy run (``*_acc_*``): ``results/<run>.summary.json`` and its ``config.json``.
 For each VAD/end-of-turn evaluation: its ``report.md`` and ``results.json``. For each live
 browser run (``*_server_live``): the per-group summary of ``benchmarks/live_summary.py`` and
-the config.
+the config. Absolute paths in the copies are made relative to the repository.
 
 Usage: python scripts/export_results.py
 """
@@ -14,7 +15,6 @@ Usage: python scripts/export_results.py
 from __future__ import annotations
 
 import re
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -30,8 +30,16 @@ def server_dir(run: Path) -> Path | None:
     return cands[-1] if cands else None
 
 
+def copy(src: Path, dst: Path) -> None:
+    """Copy a text file, writing paths inside the project relative to the repository."""
+    text = src.read_text()
+    text = text.replace(f"{ROOT}/", "").replace(f"{ROOT.parent}/", "../")
+    dst.write_text(text)
+
+
 def main() -> None:
-    text = "".join((ROOT / f).read_text() for f in ("README.md", "docs/REPORT.md"))
+    docs = ("README.md", "docs/REPORT.md", "docs/BENCHMARKS.md")
+    text = "".join((ROOT / f).read_text() for f in docs)
     out = ROOT / "results"
     out.mkdir(exist_ok=True)
     for name in sorted(set(CITED.findall(text))):
@@ -42,11 +50,11 @@ def main() -> None:
         if "_acc_" in name:
             for f in ("summary.json", "config.json"):
                 if (run / f).exists():
-                    shutil.copy(run / f, out / f"{name}.{f}")
+                    copy(run / f, out / f"{name}.{f}")
             continue
         if (run / "report.md").exists() and (run / "results.json").exists():  # vad_eval.py
-            shutil.copy(run / "report.md", out / f"{name}.md")
-            shutil.copy(run / "results.json", out / f"{name}.results.json")
+            copy(run / "report.md", out / f"{name}.md")
+            copy(run / "results.json", out / f"{name}.results.json")
             print(f"exported: {name}")
             continue
         if (run / "trace.jsonl").exists() and not (run / "results.jsonl").exists():
@@ -60,7 +68,7 @@ def main() -> None:
                 f"(`benchmarks/live_summary.py`):\n{summary}"
             )
             if (run / "config.yaml").exists():
-                shutil.copy(run / "config.yaml", out / f"{name}.config.yaml")
+                copy(run / "config.yaml", out / f"{name}.config.yaml")
             print(f"exported: {name}")
             continue
         report = subprocess.run(
@@ -70,7 +78,7 @@ def main() -> None:
         (out / f"{name}.md").write_text(report)
         srv = server_dir(run)
         if srv is not None and (srv / "config.yaml").exists():
-            shutil.copy(srv / "config.yaml", out / f"{name}.config.yaml")
+            copy(srv / "config.yaml", out / f"{name}.config.yaml")
         print(f"exported: {name}")
 
 

@@ -49,3 +49,7 @@ eval_data/**/*.wav
 .vscode/
 .idea/
 .DS_Store
+
+# report: only the PDF is tracked (its LaTeX source stays local)
+docs/report/*
+!docs/report/report.pdf

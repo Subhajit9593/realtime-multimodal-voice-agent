@@ -1,0 +1,27 @@
+{
+ "n": 401,
+ "accuracy": 65.3,
+ "wilson95": [
+  60.6,
+  69.8
+ ],
+ "video_bootstrap95": [
+  60.7,
+  69.9
+ ],
+ "unparsed": 0,
+ "errors": 0,
+ "by_area": {
+  "abstraction": 45.2,
+  "memory": 50.0,
+  "physics": 70.8,
+  "semantics": 79.4
+ },
+ "prompt_tokens_mean": 6720,
+ "ttft_ms_p50": 998.0,
+ "ttft_ms_p90": 2745.6,
+ "ttft_clean_n": 276,
+ "ttft_clean_ms_p50": 846.9,
+ "ttft_clean_ms_p90": 2688.6,
+ "wall_s": 370.9
+}
