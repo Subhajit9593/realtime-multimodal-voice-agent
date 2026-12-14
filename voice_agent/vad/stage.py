@@ -35,6 +35,7 @@ from voice_agent.core.events import (
     AudioFrame,
     AudioOutSent,
     Interrupt,
+    PreviewTranscript,
     SpeechEnded,
     SpeechPaused,
     SpeechPreview,
@@ -68,6 +69,11 @@ class SileroVAD:
 
     def reset(self) -> None:
         self.model.reset_states()
+
+    def fresh(self) -> SileroVAD:
+        """A second, independent model (its state is per stream): one per session when
+        several sessions run at once (``transport.max_sessions > 1``)."""
+        return SileroVAD(self.sample_rate)
 
     def __call__(self, window: np.ndarray) -> float:
         with self._torch.inference_mode():
@@ -138,6 +144,9 @@ class VADStage:
         self.speculations_skipped = 0  # v2 guards said no (turn model unsure, cap, lag)
         self._spec_in_turn = 0  # speculations in the current user turn (continuations count)
         self._spec_checked_end: float | None = None  # speech end already judged for speculation
+        self._spec_checked_question = False  # ... and whether it was known to be a question then
+        # question hint: (turn id, speech end, text) of the latest early transcript
+        self._preview_text: tuple[int, float, str] | None = None
         # how far the VAD runs behind real time (window arrival -> processed): loop health
         self.lag_ms = 0.0
         self.lag_ms_max = 0.0
@@ -166,6 +175,9 @@ class VADStage:
         self._bargein_min_speech_s = bi_ms / 1000 if bi_ms is not None else self._min_speech_s
         # turns being answered: turn id -> estimated end of playback (None: not known yet)
         self._active: dict[int, int | None] = {}
+        # turns ended downstream before this stage marked them answering (a speculative turn
+        # that ASR rejected before its confirmation): never mark them again (review m1)
+        self._ended_early: deque[int] = deque(maxlen=64)
         self._prev: _PrevTurn | None = None  # the last turn sent on, for merging
         self._gap: deque[Window] = deque(
             maxlen=int((self.int_cfg.merge_window_s + 2.0) / self.win_s) + 1
@@ -177,6 +189,7 @@ class VADStage:
             bus.subscribe(
                 TurnEnded,
                 AudioOutSent,
+                *([PreviewTranscript] if self.turn_cfg.question_hint else []),
                 name="vad.turns",
                 maxsize=64,
                 policy=DropPolicy.DROP_OLDEST,
@@ -210,9 +223,32 @@ class VADStage:
                     self._first_audio_ns.setdefault(ev.turn_id, ev.t_ns)
             elif isinstance(ev, TurnEnded):
                 self.on_turn_ended(ev)
+            elif isinstance(ev, PreviewTranscript):
+                self.on_preview_text(ev)
+
+    def on_preview_text(self, ev: PreviewTranscript) -> None:
+        """The early transcript of the utterance so far (used on the next audio window)."""
+        if ev.turn_id is not None:
+            self._preview_text = (ev.turn_id, ev.stream_t_s, ev.text)
+
+    def _is_question(self, end_s: float) -> bool:
+        """question_hint: the early transcript of exactly this utterance is a question."""
+        pt = self._preview_text
+        if not self.turn_cfg.question_hint or pt is None:
+            return False
+        tid, t, text = pt
+        text = text.strip()
+        return (
+            tid == self._turn_id
+            and t == end_s
+            and text.endswith("?")
+            and len(text.split()) >= self.turn_cfg.question_min_words
+        )
 
     def on_turn_ended(self, ev: TurnEnded) -> None:
         if ev.turn_id not in self._active:
+            if ev.turn_id is not None:
+                self._ended_early.append(ev.turn_id)
             return
         if ev.cancelled or ev.playback_end_ns is None:
             self._active.pop(ev.turn_id, None)
@@ -261,8 +297,9 @@ class VADStage:
             self._utterance.append((t0, window, arrival_ns, prob))
         else:
             self._gap.append((t0, window, arrival_ns, prob))
-            if self.int_cfg.barge_in and self._active:
-                # answering: confirm a barge-in faster than a normal start
+            if self.int_cfg.barge_in:
+                # answering: confirm a barge-in faster than a normal start (checked on every
+                # window, so a turn ended downstream, e.g. rejected as no speech, resets it)
                 fast = bool(self._answering())
                 self.detector.min_speech_s = (
                     self._bargein_min_speech_s if fast else self._min_speech_s
@@ -278,6 +315,13 @@ class VADStage:
                 silent = self.detector.silence_s(t1)
                 if self._spec_s is not None and self._spec is None and silent >= self._spec_s:
                     await self._speculate(t1, arrival_ns)
+                trigger_s = self.detector.trigger_s
+                if (
+                    trigger_s is not None
+                    and silent > trigger_s  # the turn model said "not yet" at the trigger
+                    and self._is_question(self.detector.speech_end_s(t1))
+                ):  # the transcript arrived after the trigger: end now
+                    await self._end_turn(self.detector.end_now(t1, "question"), arrival_ns)
             return
         if decision.kind == "start":
             await self._start_turn(decision.stream_t_s, t1)
@@ -286,11 +330,14 @@ class VADStage:
             await self.bus.publish(SpeechPaused(turn_id=self._turn_id, stream_t_s=t1))
             p = await self._turn_prob(t1)
             cfg = self.turn_cfg
-            if p < cfg.threshold:
+            if p >= cfg.threshold:
+                decision = self.detector.end_now(t1)
+            elif self._is_question(self.detector.speech_end_s(t1)):
+                decision = self.detector.end_now(t1, "question")  # the words say it is done
+            else:
                 if p >= cfg.low_threshold:  # unsure: a medium wait instead of the fallback
                     self.detector.set_pause_target(cfg.mid_silence_ms)
                 return  # keep listening: speech may resume
-            decision = self.detector.end_now(t1)
         await self._end_turn(decision, arrival_ns)
 
     async def _start_turn(self, start_s: float, now_s: float) -> None:
@@ -304,6 +351,7 @@ class VADStage:
         merge = (
             ic.merge_window_s > 0
             and prev is not None
+            and not prev.forced  # a forced cut is merged back forever: the buffer only grows
             and prev.turn_id in answering
             and (not heard or ic.merge_audible)
             and now_s - prev.decided_at_s <= ic.merge_window_s
@@ -366,18 +414,25 @@ class VADStage:
     async def _speculate(self, now_s: float, arrival_ns: int) -> None:
         """End the turn early: the answer is prepared now and released on confirmation."""
         end_s = self.detector.speech_end_s(now_s)
-        if end_s == self._spec_checked_end:
+        question = self._is_question(end_s)
+        if end_s == self._spec_checked_end and (self._spec_checked_question or not question):
             return  # this pause was already judged (and not worth speculating on)
-        self._spec_checked_end = end_s
+        self._spec_checked_end, self._spec_checked_question = end_s, question
         kept = [w for w in self._utterance if w[0] < end_s]
         if not kept:
             return
         level = _voiced_level_dbfs(kept, self.detector.threshold)
         if self.min_level_dbfs is not None and level < self.min_level_dbfs:
             return  # the real end drops this turn (level gate): nothing to prepare
-        if not await self._worth_speculating(now_s):
+        why_not = await self._why_not_speculate(now_s, question)
+        if why_not is not None:
             self.speculations_skipped += 1
+            log.info("turn %d: no speculation at %.2fs (%s)", self._turn_id, end_s, why_not)
             return
+        if question:
+            log.info(
+                "turn %d: speculating at %.2fs, the transcript is a question", self._turn_id, end_s
+            )
         self._spec = (self._turn_id, end_s)
         self.speculations += 1
         self._spec_in_turn += 1
@@ -396,16 +451,21 @@ class VADStage:
             )
         )
 
-    async def _worth_speculating(self, now_s: float) -> bool:
-        """Speculation v2 guards: a cap per turn, loop health, and the turn model's view."""
+    async def _why_not_speculate(self, now_s: float, question: bool = False) -> str | None:
+        """Speculation v2 guards: a cap per turn, loop health, and the turn model's view
+        (skipped when the early transcript is a question, ``turn.question_hint``).
+
+        None if worth speculating, else the reason (logged)."""
         cfg = self.turn_cfg
         if cfg.speculative_max is not None and self._spec_in_turn >= cfg.speculative_max:
-            return False
+            return f"cap {cfg.speculative_max} reached"
         if cfg.speculative_max_lag_ms is not None and self.lag_ms > cfg.speculative_max_lag_ms:
-            return False
-        if cfg.speculative_threshold is not None and self.turn_model is not None:
-            return await self._turn_prob(now_s) >= cfg.speculative_threshold
-        return True
+            return f"VAD lag {self.lag_ms:.0f} ms"
+        if cfg.speculative_threshold is not None and self.turn_model is not None and not question:
+            p = await self._turn_prob(now_s)
+            if p < cfg.speculative_threshold:
+                return f"P(complete) {p:.2f}"
+        return None
 
     async def _cancel_speculation(self, now_s: float) -> None:
         """Speech resumed after a speculative end: drop that answer, continue the turn."""
@@ -500,10 +560,14 @@ class VADStage:
                     level_dbfs=round(level, 1),
                 )
             )
-        self._active[self._turn_id] = None  # answer on its way
+        if self._turn_id not in self._ended_early:
+            self._active[self._turn_id] = None  # answer on its way
         if kept:
             end_s = kept[-1][0] + self.win_s
-            self._prev = _PrevTurn(self._turn_id, start_s, kept, end_s, decision.decided_at_s or 0)
+            self._prev = _PrevTurn(
+                self._turn_id, start_s, kept, end_s, decision.decided_at_s or 0,
+                forced=decision.reason == "max_utterance",
+            )  # fmt: skip
 
 
 @dataclass
@@ -515,6 +579,7 @@ class _PrevTurn:
     windows: list[Window]
     end_s: float  # end of its last kept window
     decided_at_s: float
+    forced: bool = False  # ended by vad.max_utterance_s: never merged with what follows
 
 
 def _voiced_level_dbfs(windows: list[Window], threshold: float) -> float:

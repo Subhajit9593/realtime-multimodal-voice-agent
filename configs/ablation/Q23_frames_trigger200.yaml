@@ -1,0 +1,9 @@
+# Step 23 (2026-12-13): Q20 + the real end-of-turn decision at 200 ms of silence (as Q19 on Q18):
+# the fast variant. Cost to watch: more early answers heard at pauses inside a question.
+# Measured (round 8, quiet slice, runs/20261213_204506_ws_Q23_frames_trigger200): clean first
+# audible p50 / p90 352 / 520 ms (Q20: 392 / 480), per clip 39 ms faster (p50, 24 of 36), but
+# early answers to half a question heard in 28 of 36 clips (40, ~215 ms each; Q20: 19 in ~15).
+# Not in phase3.yaml: a product choice. With barge-in: Q23b_frames_trigger200_bargein.yaml.
+extends: Q20_prewarm_frames.yaml
+run: {name: Q23_frames_trigger200}
+turn: {trigger_silence_ms: 200}

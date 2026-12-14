@@ -1,0 +1,13 @@
+# Step 16 (2026-12-13, review finding C1): Q14 (= phase3.yaml) + cut Kokoro's silence.
+# Every synthesized segment started with ~0.39 s of silence (and ended with ~0.45 s), so the
+# first audio byte was silence: the answer was heard ~0.8 s after the user stopped, and every
+# segment boundary was a ~0.8 s gap. Measure with ws_bench, which now also reports
+# ttfab_audible_ms and false_answers_audible (half-question answers heard before being cut).
+# Measured 2026-12-13 against a same-session Q14 control (runs/20261213_155200_ws_Q14_ctrl_trimab
+# vs runs/20261213_161219_ws_Q16_trim): clean first byte 406 vs 409 ms p50, first audible 806 vs
+# 429 ms. Cost: the half-question answers the silence used to hide are now heard (1 -> 17, in 13
+# of 36 clips; 45-389 ms each before the cut, ~50 ms with phase4's fast barge-in confirmation).
+# phase3.yaml was this file until Q20.
+extends: Q14_fps1.yaml
+run: {name: Q16_trim}
+tts: {trim_silence: true}

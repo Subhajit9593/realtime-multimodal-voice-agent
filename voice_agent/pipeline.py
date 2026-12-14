@@ -73,7 +73,10 @@ def load_engines(cfg: AppConfig) -> Engines:
     if cfg.tts.cache_size:
         from voice_agent.tts.cache import PhraseCache
 
-        tts_cache = PhraseCache(tts.synthesize, cfg.tts.cache_size, cfg.tts.cache_max_words)
+        key = tts.cache_key if cfg.tts.cache_key == "phonemes" else None
+        tts_cache = PhraseCache(
+            tts.synthesize, cfg.tts.cache_size, cfg.tts.cache_max_words, key=key
+        )
         tts_cache.warm(cfg.tts.cache_warm)
     return Engines(vad, asr, tts, turn, tts_cache)
 
@@ -89,6 +92,35 @@ async def warm_up_vlm(client: Any, cfg: AppConfig) -> None:
     async for _ in client.generate(msgs, Generation(), max_tokens=2, temperature=0.0, stream=False):
         pass
     log.info("VLM warm-up %.0f ms", (time.perf_counter() - t0) * 1000)
+    if cfg.llm.choices == "letter":  # the first choice question pays no one-off setup either
+        await _warm_up_choices(client, cfg)
+
+
+async def _warm_up_choices(client: Any, cfg: AppConfig) -> None:
+    """``llm.choices: letter``: ask the letters' token ids (``choice_decoding: tokens``; the
+    client caches them) or compile the choice grammar once (``grammar``)."""
+    from voice_agent.llm.choices import LETTERS
+    from voice_agent.llm.client import Generation
+    from voice_agent.llm.prompt import ConversationHistory, build_messages
+
+    t0 = time.perf_counter()
+    try:
+        if cfg.llm.choice_decoding == "tokens" and hasattr(client, "token_ids"):
+            await client.token_ids(list(LETTERS))
+        else:
+            msgs = build_messages(cfg.llm.system_prompt, ConversationHistory(0), [], "A or B?")
+            for n in range(2, len(LETTERS) + 1):  # one grammar per number of options
+                extra = {"structured_outputs": {"choice": list(LETTERS[:n])}}
+                async for _ in client.generate(
+                    msgs, Generation(), max_tokens=2, temperature=0.0, stream=False, extra=extra
+                ):  # fmt: skip
+                    pass
+    except Exception as exc:  # only the speed-up is lost: the stage falls back by itself
+        log.warning("choice warm-up failed: %r", exc)
+        return
+    log.info(
+        "choice warm-up %.0f ms (%s)", (time.perf_counter() - t0) * 1000, cfg.llm.choice_decoding
+    )
 
 
 SinkFactory = Callable[[EventBus], Any]
@@ -107,6 +139,7 @@ class Pipeline:
         on_turn_metrics: Callable[[dict[str, Any]], None] | None = None,
         tags: dict[str, Any] | None = None,
     ) -> None:
+        from voice_agent.asr.reuse import PrefixCache
         from voice_agent.asr.stage import ASRStage
         from voice_agent.llm.stage import LLMStage
         from voice_agent.tts.stage import TTSStage
@@ -118,18 +151,32 @@ class Pipeline:
         self.tracer = LatencyTracer(trace_path, on_finish=on_turn_metrics, tags=tags).attach(
             self.bus
         )
+        vad_model = engines.vad  # stateful: sessions that may overlap need their own copy
+        if cfg.transport.max_sessions > 1 and hasattr(vad_model, "fresh"):
+            vad_model = vad_model.fresh()
         self.vad = VADStage(
-            self.bus, cfg.vad, cfg.audio, engines.vad, cfg.turn, engines.turn,
+            self.bus, cfg.vad, cfg.audio, vad_model, cfg.turn, engines.turn,
             int_cfg=cfg.interrupt, preview_silence_ms=cfg.asr.preview_silence_ms,
         )  # fmt: skip
+        min_pause = cfg.asr.reuse_min_pause_ms
+        reuse = PrefixCache(min_pause) if min_pause else None
         self.stages: list[Any] = [
             self.vad,
-            ASRStage(self.bus, engines.asr, cfg.asr.filter_no_speech),
-            VisionStage(self.bus, cfg.vision),
+            ASRStage(
+                self.bus,
+                engines.asr,
+                cfg.asr.filter_no_speech,
+                reuse,
+                publish_previews=cfg.turn.question_hint,
+            ),
             LLMStage(self.bus, cfg.llm, cfg.vision, llm_client),
             TTSStage(self.bus, cfg.tts, engines.tts, engines.tts_cache),
             sink_factory(self.bus),
         ]
+        if cfg.vision.input == "images":
+            # keyframes (change gate + selection); with vision.input: video the LLM stage samples
+            # the stream on its own 1 fps grid, and running the gate on every frame was wasted CPU
+            self.stages.insert(2, VisionStage(self.bus, cfg.vision))
         self._tasks: list[asyncio.Task] = []
 
     def start(self) -> None:

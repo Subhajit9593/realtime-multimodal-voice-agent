@@ -30,7 +30,6 @@ class RunConfig(_Strict):
     name: str = "dev"
     output_dir: Path = Path("runs")  # relative paths are resolved against the repo root
     log_level: str = "INFO"
-    seed: int = 0
     loop_watch_ms: float = 0.0  # diagnostics: log event-loop stalls longer than this (0 = off)
     # diagnostics: also dump every thread's stack *during* each stall (faulthandler, no GIL
     # needed, so it shows the thread that holds the GIL) to <run dir>/stall_dumps.txt
@@ -89,6 +88,11 @@ class TurnConfig(_Strict):
     speculative_threshold: float | None = Field(None, ge=0, le=1)
     speculative_max: int | None = Field(None, ge=1)
     speculative_max_lag_ms: float | None = Field(None, gt=0)
+    # Optimisation flag: the early transcript (asr.preview_silence_ms) of the utterance so far
+    # ends with "?" (at least question_min_words words) -> treat it as finished even if the
+    # turn model is unsure: speculate at once and end the turn at trigger_silence_ms
+    question_hint: bool = False
+    question_min_words: int = Field(2, ge=1)
     fallback_silence_ms: int = Field(1500, ge=100)
     threshold: float = Field(0.5, ge=0, le=1)  # P(complete) >= this: end the turn now
     # Graded policy: P in [low_threshold, threshold) -> end after mid_silence_ms of silence;
@@ -114,13 +118,16 @@ class ASRConfig(_Strict):
     compute_type: str = "float16"
     beam_size: int = 1
     language: str = "en"
-    streaming: bool = False  # optimisation flag: transcribe while the user speaks
     # Optimisation flag: transcribe the utterance after this much silence, before the
     # end-of-turn decision; reused when the turn ends there (None: off)
     preview_silence_ms: int | None = Field(None, ge=32)
     # Guard: cap decoding at this many tokens per second of audio (+10). Speech is ~3/s;
     # a Whisper repetition loop otherwise runs to 448 tokens (seconds) and blocks the model.
     max_tokens_per_s: float | None = Field(None, gt=0)
+    # Optimisation flag: when the audio starts with audio transcribed before (an earlier pause of
+    # the same question) and that part ended in at least this much quiet, transcribe only the
+    # rest, with the earlier text as context (voice_agent/asr/reuse.py; None: off)
+    reuse_min_pause_ms: int | None = Field(None, ge=20)
     # Confidence filter (flag): drop a turn when Whisper itself thinks it heard no
     # speech. Rule as in Whisper's reference decoder: no_speech_prob > no_speech_threshold
     # and average log-probability < logprob_threshold; plus a hard no-speech ceiling.
@@ -158,6 +165,11 @@ class VisionConfig(_Strict):
     # the window start moves in steps of this (a multiple of the chunk; None: one chunk), so
     # the cached prefix stays valid between steps (vision/video.py:chunk_times)
     video_stride_s: float | None = Field(None, gt=0)
+    # [opt] while the user speaks (until the answer is generated) the window start does not
+    # move; the window grows by at most this much instead. Moving it re-encodes the whole
+    # window (~650 ms), which delays an answer due right after. 0 = off. Needs
+    # llm.server.max_videos_per_prompt >= (window + stride + hold) / chunk + 1.
+    video_hold_s: float = Field(0.0, ge=0)
 
     @model_validator(mode="after")
     def _stride_is_whole_chunks(self) -> VisionConfig:
@@ -200,7 +212,23 @@ class LLMConfig(_Strict):
     # the answer is due, wait up to this long for it (0: never wait). vLLM reuses only prefix
     # blocks already computed, so an answer sent meanwhile computes the same input again.
     prewarm_wait_ms: float = Field(0.0, ge=0)
+    # Optimisation flag (video input): pre-fill vLLM's cache at every new frame, not only when a
+    # chunk is finished. The input at the user's pause (with the unfinished newest chunk) is then
+    # usually cached already, so the answer does not wait for a pause prewarm (~120 ms).
+    prewarm_every_frame: bool = False
+    # Optimisation flag: a question that offers choices ("Is it A, B, or C?") is asked as a
+    # lettered multiple-choice question, the model picks one letter, and the chosen option's
+    # words are spoken (voice_agent/llm/choices.py). off: every question is answered freely.
+    choices: Literal["off", "letter"] = "off"
+    # [opt] how the letter is forced: "grammar" = vLLM structured output (a choice grammar per
+    # request, ~20-30 ms before the first token); "tokens" = allowed_token_ids, the letters' token
+    # ids (from the server's /tokenize, once) as a plain logit mask, one token
+    choice_decoding: Literal["grammar", "tokens"] = "grammar"
     history_turns: int = 0  # past turns kept in the prompt (0 = no memory)
+    # Optimisation flag: the visual input goes in the first user message, the conversation
+    # after it, so a new turn changes only the text after the (prefix-cached) video.
+    # False: history first, then [video + question] (a new turn invalidates the video prefix).
+    video_first: bool = False
     request_timeout_s: float = 30.0
     system_prompt: str = (
         "You are a helpful voice assistant that can see the user through their webcam. "
@@ -242,6 +270,16 @@ class TTSConfig(_Strict):
     cache_size: int = Field(0, ge=0)
     cache_max_words: int = Field(3, ge=1)
     cache_warm: list[str] = []  # phrases synthesized at start-up
+    # Optimisation flag: what a cached phrase is looked up by. "phonemes": Kokoro's actual input,
+    # so "no water" hits "No water" (the audio depends only on the phonemes: lossless).
+    cache_key: Literal["text", "phonemes"] = "text"
+    # Optimisation flag: cut the ~0.3-0.4 s of silence Kokoro puts before every segment (and
+    # ~0.45 s after it). Off, the first audio byte of an answer is silence and every segment
+    # boundary is a ~0.8 s gap (voice_agent/tts/trim.py).
+    trim_silence: bool = False
+    trim_threshold: float = Field(0.01, gt=0, lt=1)  # |sample| above this is sound (~-40 dBFS)
+    trim_keep_ms: float = Field(20.0, ge=0)  # silence kept before the first sound
+    trim_pause_ms: float = Field(200.0, ge=0)  # silence kept after a segment ending in , ; : . ! ?
     sample_rate: int = 24_000  # Kokoro's native output rate
 
 

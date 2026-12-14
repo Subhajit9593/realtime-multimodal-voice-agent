@@ -1,0 +1,5 @@
+# Step 19b (2026-12-13): Q19 + phase4's barge-in (64 ms confirmation), to see how long early
+# answers are heard in the full configuration before the user's continuation cuts them.
+extends: Q19_trigger200.yaml
+run: {name: Q19b_trigger200_bargein}
+interrupt: {barge_in: true, barge_in_min_speech_ms: 64}

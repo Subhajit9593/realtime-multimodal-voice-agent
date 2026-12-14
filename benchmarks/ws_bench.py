@@ -7,9 +7,14 @@ measures **TTFAB on the client side**:
     ttfab_true_ms = (first answer audio received) - (capture of the audio frame holding
                     the true end of the question)
 
-so network, (simulated) jitter and reconnects all count. Each clip is a fresh session
-(fresh conversation). Results use the same fields as ``python -m voice_agent.app`` (so
-``benchmarks/report.py`` reads both), plus client/server transport counters.
+so network, (simulated) jitter and reconnects all count. Because a synthesized segment can
+start with silence, it also records ``ttfab_audible_ms``: the same clock up to the first
+answer sample above ``--audible-dbfs`` as a client would play it
+(:class:`voice_agent.metrics.audible.PlaybackClock`), and ``false_answers_audible``: answers
+to other turns (e.g. half a question) whose first sound played before they were cut.
+Each clip is a fresh session (fresh conversation). Results use the same fields as
+``python -m voice_agent.app`` (so ``benchmarks/report.py`` reads both), plus
+client/server transport counters.
 
 Robustness options:
     --jitter-ms J       each audio frame leaves 0..J ms after capture (order kept)
@@ -48,6 +53,7 @@ from voice_agent.app import _pct, summarise_results
 from voice_agent.config import DEFAULT_CONFIG, load_config
 from voice_agent.core.clock import now_ns
 from voice_agent.core.logsetup import setup_logging
+from voice_agent.metrics.audible import PlaybackClock
 from voice_agent.metrics.turn_book import TurnBook
 from voice_agent.transport.replay import Clip, load_clip
 from voice_agent.transport.ws_client import AgentClient
@@ -167,12 +173,15 @@ async def run_clip(
     error: str | None = None
     bi: dict[str, Any] = {}  # barge-in measurements
     audio_s: dict[int, float] = {}  # answer audio received per turn (s)
+    clock = PlaybackClock(args.audible_dbfs)  # when each turn's first sound plays
+    interrupted_ns: dict[int, int] = {}  # turn -> when the client got its "interrupt"
 
     def on_audio(a: Any) -> None:
         book.first_audio(a.turn_id, a.recv_ns)
         if "interrupt_ns" in bi and a.turn_id == bi.get("turn_id"):
             bi["late_chunks"] = bi.get("late_chunks", 0) + 1  # should never happen
         rate = ((client.ready_msg or {}).get("output") or {}).get("sample_rate", 24000)
+        clock.add(a.turn_id, a.pcm, rate, a.recv_ns)
         audio_s[a.turn_id] = audio_s.get(a.turn_id, 0.0) + len(a.pcm) / 2 / rate
         tr = book.turns.get(a.turn_id, {})
         is_question = tr.get("end_s") is not None and tr["end_s"] >= q_end - 0.6
@@ -207,6 +216,7 @@ async def run_clip(
             if msg["type"] == "metrics":
                 metrics[msg["turn_id"]] = msg
             elif msg["type"] == "interrupt":
+                interrupted_ns.setdefault(msg["turn_id"], msg["_recv_ns"])
                 if msg["turn_id"] == bi.get("turn_id") and "interrupt_ns" not in bi:
                     bi.update(
                         interrupt_ns=msg["_recv_ns"],
@@ -244,6 +254,12 @@ async def run_clip(
 
     res: dict[str, Any] = {"clip_id": clip.clip_id, "run": run_idx, "error": error}
     res.update(book.result(meta))
+    # other turns' answers the user actually heard: first sound before the cut (or never cut)
+    res["false_answers_audible"] = sum(
+        1
+        for k, t in clock.first_audible.items()
+        if k != book.q_turn and t < interrupted_ns.get(k, t + 1)
+    )
     res["client_stats"] = asdict(client.stats)
     res["server_stats"] = {
         k: v
@@ -257,15 +273,18 @@ async def run_clip(
     tr = book.question_turn
     assert tr is not None
     first = tr.get("first_audio")
+    audible = clock.first_audible.get(book.q_turn or 0)
     cap_end = t0 + int((seq_end + 1) * frame_s * 1e9)
     row = metrics.get(book.q_turn or -1, {})
     res.update(
         ttfab_true_ms=round((first - cap_end) / 1e6, 1) if first else None,
+        ttfab_audible_ms=round((audible - cap_end) / 1e6, 1) if audible else None,
         ttfab_from_send_ms=(
             round((first - sent_ns[seq_end]) / 1e6, 1) if first and seq_end in sent_ns else None
         ),
         wall_speech_end=to_wall(cap_end),
         wall_first_audio=to_wall(first),
+        wall_first_audible=to_wall(audible),
         stages_ms={
             k: (round(v, 1) if v is not None else None) for k, v in row.get("stages_ms", {}).items()
         },
@@ -315,9 +334,10 @@ async def main_async(args: argparse.Namespace) -> None:
             with (run_dir / "results.jsonl").open("a") as f:
                 f.write(json.dumps(res) + "\n")
             log.info(
-                "[run %d clip %d/%d] %s: %s ttfab=%s ms correct=%s reconnects=%s | Q=%r | A=%r",
+                "[run %d clip %d/%d] %s: %s ttfab=%s ms (audible %s) correct=%s reconnects=%s"
+                " | Q=%r | A=%r",
                 run_idx, i + 1, len(clips), clip_dir.name, res.get("status"),
-                res.get("ttfab_true_ms"), res.get("correct"),
+                res.get("ttfab_true_ms"), res.get("ttfab_audible_ms"), res.get("correct"),
                 res["client_stats"]["reconnects"], res.get("transcript"), res.get("answer"),
             )  # fmt: skip
             await asyncio.sleep(args.gap_s)
@@ -357,6 +377,12 @@ def main() -> None:
     ap.add_argument("--outage-s", type=float, default=0.0)
     ap.add_argument("--barge-in-after-s", type=float, default=None)
     ap.add_argument("--barge-in-dir", type=Path, default=Path("../data/clips/bargein"))
+    ap.add_argument(
+        "--audible-dbfs",
+        type=float,
+        default=-40.0,
+        help="a received sample louder than this counts as audible (ttfab_audible_ms)",
+    )
     asyncio.run(main_async(ap.parse_args()))
 
 

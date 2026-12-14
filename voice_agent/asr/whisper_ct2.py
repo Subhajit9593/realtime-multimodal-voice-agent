@@ -82,22 +82,30 @@ class WhisperCT2:
         """float32 mono 16 kHz audio in [-1, 1] -> text (utterances up to 30 s)."""
         return self.transcribe_detailed(audio).text
 
-    def transcribe_detailed(self, audio: np.ndarray) -> Transcription:
-        """Like :meth:`transcribe`, plus Whisper's own confidence signals."""
+    def transcribe_detailed(self, audio: np.ndarray, context: str = "") -> Transcription:
+        """Like :meth:`transcribe`, plus Whisper's own confidence signals.
+
+        *context*: text spoken just before this audio (Whisper's ``<|startofprev|>`` prompt,
+        at most 223 tokens), so a continuation is written in the same style.
+        """
         if audio.size == 0:
             return Transcription("", 1.0, 0.0)
-        audio = audio[: 30 * 16_000]
+        prompt = self.prompt
+        if context:
+            prev = self.tokenizer.encode(" " + context.strip(), add_special_tokens=False).ids
+            prompt = [self._token("<|startofprev|>"), *prev[-223:], *self.prompt]
+        audio = audio[-30 * 16_000 :]  # Whisper's window: keep the last 30 s (the newest words)
         mel = self.features(
             audio, sampling_rate=16_000, return_tensors="np"
         ).input_features  # (1, n_mels, 3000)
         dur_s = audio.size / 16_000
         max_length = 448
         if self.cfg.max_tokens_per_s is not None:
-            max_length = min(448, len(self.prompt) + 10 + int(self.cfg.max_tokens_per_s * dur_s))
+            max_length = min(448, len(prompt) + 10 + int(self.cfg.max_tokens_per_s * dur_s))
         t0, c0, p0 = time.perf_counter(), time.thread_time(), time.process_time()
         result = self.model.generate(
             self._ct2.StorageView.from_array(np.ascontiguousarray(mel, dtype=np.float32)),
-            [self.prompt],
+            [prompt],
             beam_size=self.cfg.beam_size,
             max_length=max_length,
             suppress_blank=True,

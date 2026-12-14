@@ -1,0 +1,8 @@
+# Step 16b (2026-12-13, review findings C1 + M3): phase4.yaml (barge-in) + Q16's silence trim,
+# for the barge-in benchmark (= phase4.yaml from Q16 until Q20). Run at
+# --barge-in-after-s 0.5 (inside merge_window_s: mostly the merge path, like
+# runs/20261212_075511_ws_phase4_bargein) and 2.0 (past the merge window: the real barge-in
+# path, which the earlier benchmark barely exercised).
+extends: ../phase4.yaml
+run: {name: Q16b_trim_bargein}
+tts: {trim_silence: true}

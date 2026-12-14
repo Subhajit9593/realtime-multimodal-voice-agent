@@ -1,0 +1,4 @@
+# Step 33b (2026-12-14): Q33 + phase4's barge-in (64 ms confirmation) = phase4.yaml.
+extends: Q33_question_hint.yaml
+run: {name: Q33b_bargein}
+interrupt: {barge_in: true, barge_in_min_speech_ms: 64}

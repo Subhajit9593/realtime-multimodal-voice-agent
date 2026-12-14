@@ -4,6 +4,8 @@ const HDR = 16, K_AUDIO_IN = 1, K_VIDEO_IN = 2, K_AUDIO_OUT = 3, VERSION = 1;
 const FRAME_S = 0.02, RING_FRAMES = 100;        // 2 s resend buffer
 const BACKOFF_MIN = 0.1, BACKOFF_MAX = 2.0;
 const MAX_SIDE = 640, JPEG_Q = 0.8;
+const CAP_N = 3000;                             // capture times kept for the last 60 s of frames
+const AUDIBLE = 0.01;                           // -40 dBFS: the benchmarks' "first audible" level
 
 $("url").value = new URLSearchParams(location.search).get("ws") || "ws://localhost:8765";
 
@@ -14,8 +16,39 @@ const S = {
   videoSeq: 0, vTimer: null, audioSent: 0, videoSent: 0,
   backoff: BACKOFF_MIN, retryTimer: null,
   turns: new Map(), lat: new Map(), latKeys: [],
-  play: new Map(),                            // turn -> {head, sources:Set, dead, seen:Set, first}
+  play: new Map(),                            // turn -> {head, sources:Set, dead, seen:Set, audible, stopAt}
+  lastStart: null,                            // latest speech start {t, recv, continues}
+  capT: new Float64Array(CAP_N),              // abs frame -> performance.now() when the worklet sent it
+  pendingBarge: null,                         // interrupt waiting for the new speech's start time
+  resp: [], barge: [],                        // measured response / barge-in stop times (ms)
 };
+
+// ---------- live timing (measured here, in the browser) ----------
+// performance.now() at which stream time t (s, the wire timeline) was captured, or null
+function capTime(t) {
+  if (t == null) return null;
+  const k = Math.floor(t / FRAME_S + 1e-6), abs = S.seqBase + k;
+  if (abs < 0 || abs >= S.nextSeq || abs < S.nextSeq - CAP_N) return null;
+  return S.capT[abs % CAP_N] - ((k + 1) * FRAME_S - t) * 1000; // frame k ends when it arrives
+}
+// performance.now() at which AudioContext time ctxT comes out of the speakers
+function heardAt(ctxT) {
+  const ts = S.ctx.getOutputTimestamp?.();
+  if (ts && ts.performanceTime > 0) return ts.performanceTime + (ctxT - ts.contextTime) * 1000;
+  return performance.now() + (ctxT - S.ctx.currentTime + (S.ctx.outputLatency || 0)) * 1000;
+}
+const median = (a) => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+function renderSummary() {
+  const r = S.resp, b = S.barge, f = (v) => (v == null ? "-" : v.toFixed(0));
+  $("rLast").textContent = r.length ? f(r[r.length - 1]) : "-";
+  $("rStats").textContent = r.length
+    ? `median ${f(median(r))} ms · ${r.filter((v) => v < 500).length} of ${r.length} under 500 ms`
+    : "talk, then pause: the time from your last word to the agent's first word shows here";
+  $("bLast").textContent = b.length ? f(b[b.length - 1]) : "-";
+  $("bStats").textContent = b.length
+    ? `median ${f(median(b))} ms · ${b.filter((v) => v < 150).length} of ${b.length} under 150 ms`
+    : "talk over an answer (phase4 config) to measure how fast it stops";
+}
 
 const log = (m) => { const el = $("log"); el.textContent += `${new Date().toLocaleTimeString()} ${m}\n`; el.scrollTop = el.scrollHeight; };
 function setStatus(text, color) { $("stext").textContent = text; $("dot").style.background = color; }
@@ -62,6 +95,7 @@ function pack(kind, turn, seq, t, payload) {
 let lvl = 0;
 function onMicFrame(buf) {
   const abs = S.nextSeq++;
+  S.capT[abs % CAP_N] = performance.now();
   S.ring.push({ abs, buf });
   if (S.ring.length > RING_FRAMES) S.ring.shift();
   if (abs % 5 === 0) { // meter
@@ -162,7 +196,7 @@ function turnRec(id) {
     const el = document.createElement("div"); el.className = "turn";
     el.innerHTML = `<div class="h"></div><div class="u"></div><div class="a"></div>`;
     $("turns").prepend(el);
-    t = { el, h: el.children[0], u: el.children[1], a: el.children[2], tSpeechEnd: null, audioStart: null };
+    t = { el, h: el.children[0], u: el.children[1], a: el.children[2], endT: null, response: null, bargeIn: null, you: "", agent: "" };
     t.h.textContent = `turn ${id}`;
     S.turns.set(id, t);
   }
@@ -170,29 +204,65 @@ function turnRec(id) {
 }
 function onEvent(m) {
   const t = turnRec(m.turn_id);
-  if (m.name === "speech_started") t.u.textContent = "listening...";
-  else if (m.name === "speech_ended") { t.tSpeechEnd = performance.now(); t.u.textContent ||= "..."; }
-  else if (m.name === "transcript") t.u.textContent = `You: ${m.text}`;
-  else if (m.name === "answer") t.a.textContent = `Agent: ${m.text}${m.cancelled ? " [cancelled]" : ""}`;
+  if (m.name === "speech_started") { t.u.textContent = "listening..."; onSpeechStart(m); }
+  else if (m.name === "speech_ended") { t.endT = m.stream_t_s; t.u.textContent ||= "..."; }
+  else if (m.name === "transcript") { t.you = m.text; t.u.textContent = `You: ${m.text}`; }
+  else if (m.name === "answer") { t.agent = m.text; t.a.textContent = `Agent: ${m.text}${m.cancelled ? " [cancelled]" : ""}`; }
   else if (m.name === "turn_ended") { if (m.cancelled) t.el.classList.add("cancelled"); t.h.textContent = `turn ${m.turn_id}${m.cancelled ? " (interrupted)" : ""}`; }
   updateLat(m.turn_id, {});
 }
 function onMetrics(m) { updateLat(m.turn_id, m.stages_ms || {}); }
 function updateLat(turn, stages) {
   const row = S.lat.get(turn) || { client: {} };
-  Object.assign(row, stages); S.lat.set(turn, row);
+  for (const [k, v] of Object.entries(stages)) if (v != null || !(k in row)) row[k] = v; // keep numbers
+  S.lat.set(turn, row);
   for (const k of Object.keys(stages)) if (!S.latKeys.includes(k)) S.latKeys.push(k);
   renderLat();
 }
+// client columns first: what you experience; then the server's own stage timings
+const CLIENT_COLS = { response: "response (you stop → you hear)", bargeIn: "barge-in stop" };
 function renderLat() {
-  const cols = [...S.latKeys, "client_audio_start"];
-  $("lat").tHead.innerHTML = `<tr><th>turn</th>${cols.map((c) => `<th>${c}</th>`).join("")}</tr>`;
+  const cols = [...Object.keys(CLIENT_COLS), ...S.latKeys];
+  $("lat").tHead.innerHTML = `<tr><th>turn</th>${cols.map((c) => `<th>${CLIENT_COLS[c] || c}</th>`).join("")}</tr>`;
   const rows = [...S.lat.keys()].sort((a, b) => b - a).map((id) => {
     const r = S.lat.get(id), t = S.turns.get(id);
-    const cell = (c) => c === "client_audio_start" ? (t?.audioStart != null ? t.audioStart.toFixed(0) : "") : (typeof r[c] === "number" ? r[c].toFixed(0) : (r[c] ?? ""));
+    const cell = (c) => {
+      const v = c in CLIENT_COLS ? t?.[c] : r[c];
+      if (typeof v !== "number") return v ?? "";
+      const bad = (c === "response" && v >= 500) || (c === "bargeIn" && v >= 150);
+      return c in CLIENT_COLS ? `<b style="color:var(${bad ? "--warn" : "--ok"})">${v.toFixed(0)}</b>` : v.toFixed(0);
+    };
     return `<tr><td>${id}</td>${cols.map((c) => `<td>${cell(c)}</td>`).join("")}</tr>`;
   });
   $("lat").tBodies[0].innerHTML = rows.join("");
+}
+// the user started talking: if an answer was just interrupted, that start time is the
+// reference for how fast the answer stopped
+function onSpeechStart(m) {
+  const start = { t: m.stream_t_s, recv: performance.now(), continues: m.continues };
+  const pb = S.pendingBarge;
+  S.pendingBarge = null;
+  if (pb && start.recv - pb.recv < 500) finishBarge(pb, start); else S.lastStart = start;
+}
+function finishBarge(pb, start) {
+  const t = turnRec(pb.turn), onset = capTime(start.t);
+  if (start.continues != null) return;
+  if (!pb.heard) { t.bargeIn = "before audio"; updateLat(pb.turn, {}); return; }
+  if (onset === null) return;
+  t.bargeIn = pb.stopAt - onset;
+  S.barge.push(t.bargeIn);
+  log(`turn ${pb.turn}: answer stopped ${t.bargeIn.toFixed(0)} ms after you started talking`);
+  updateLat(pb.turn, {}); renderSummary();
+}
+function saveResults() {
+  const rows = [...S.turns.entries()].sort((a, b) => a[0] - b[0]).map(([id, t]) => ({
+    turn: id, you: t.you, agent: t.agent, response_ms: t.response, barge_in_ms: t.bargeIn,
+    server_stages_ms: S.lat.get(id) && Object.fromEntries(Object.entries(S.lat.get(id)).filter(([k]) => k !== "client")),
+  }));
+  const blob = new Blob([JSON.stringify({ saved: new Date().toISOString(), turns: rows }, null, 1)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = `live_session_${Date.now()}.json`; a.click();
+  URL.revokeObjectURL(a.href);
 }
 
 // ---------- playback ----------
@@ -219,17 +289,24 @@ function onBinary(buf) {
   const at = Math.max(p.head, now + 0.03);
   src.start(at); p.head = at + ab.duration; p.sources.add(src);
   src.onended = () => p.sources.delete(src);
-  if (p.first === undefined) {
-    p.first = at;
-    const t = turnRec(turn);
-    const delay = Math.max(0, (at - now) * 1000);
-    setTimeout(() => {
-      const base = t.tSpeechEnd ?? null;
-      t.audioStart = base !== null ? performance.now() - base : null; // ms since speech_ended received
-      t.h.textContent += t.audioStart !== null ? `  | answer audio started ${t.audioStart.toFixed(0)} ms after speech_ended` : "  | answer audio started";
-      updateLat(turn, {});
-    }, delay);
+  if (p.audible === undefined) {
+    let i = 0; while (i < n && Math.abs(ch[i]) < AUDIBLE) i++;
+    if (i < n) { // the first audible sample of the answer: when you hear it
+      p.audible = heardAt(at + i / S.outRate);
+      setTimeout(() => answerHeard(turn, p), Math.max(0, p.audible - performance.now()));
+    }
   }
+}
+function answerHeard(turn, p) {
+  if (p.stopAt != null && p.stopAt <= p.audible) return; // interrupted before it was heard
+  const t = turnRec(turn), end = capTime(t.endT);
+  t.h.textContent += "  | answer playing";
+  if (end === null) return;
+  t.response = p.audible - end;
+  S.resp.push(t.response);
+  t.h.textContent += `: ${t.response.toFixed(0)} ms after you stopped talking`;
+  log(`turn ${turn}: response ${t.response.toFixed(0)} ms (your last word -> agent's first sound)`);
+  updateLat(turn, {}); renderSummary();
 }
 function onInterrupt(m) {
   const t0 = performance.now(), p = turnPlay(m.turn_id);
@@ -237,8 +314,13 @@ function onInterrupt(m) {
   for (const s of p.sources) { try { s.stop(); } catch {} s.disconnect(); }
   p.sources.clear();
   const dt = performance.now() - t0;
-  log(`interrupt turn ${m.turn_id}: playback stopped in ${dt.toFixed(2)} ms`);
+  p.stopAt = S.ctx ? heardAt(S.ctx.currentTime) : t0; // audio already in the device buffer still plays
+  log(`interrupt turn ${m.turn_id} (${m.reason}): playback stopped in ${dt.toFixed(2)} ms`);
   const t = turnRec(m.turn_id); t.el.classList.add("cancelled");
+  if (m.reason !== "barge_in") { t.bargeIn = "continued"; updateLat(m.turn_id, {}); return; }
+  const pb = { turn: m.turn_id, stopAt: p.stopAt, heard: p.audible != null && p.audible < p.stopAt, recv: t0 };
+  const ls = S.lastStart; // the new speech's start may arrive before or after the interrupt
+  if (ls && t0 - ls.recv < 500) { S.lastStart = null; finishBarge(pb, ls); } else S.pendingBarge = pb;
 }
 function stopAllPlayback() {
   for (const p of S.play.values()) { p.dead = true; for (const s of p.sources) { try { s.stop(); } catch {} } p.sources.clear(); }
@@ -264,3 +346,5 @@ $("disconnect").onclick = async () => {
   $("connect").disabled = false; $("disconnect").disabled = true;
 };
 window.addEventListener("pagehide", () => { if (S.ws?.readyState === WebSocket.OPEN) S.ws.send(JSON.stringify({ type: "bye" })); });
+$("save").onclick = saveResults;
+renderSummary();

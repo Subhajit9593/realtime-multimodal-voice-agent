@@ -35,7 +35,7 @@ class _State(Enum):
     SPEECH = 1
 
 
-EndReason = Literal["silence", "model", "max_utterance"]
+EndReason = Literal["silence", "model", "question", "max_utterance"]
 
 
 @dataclass(frozen=True)
@@ -135,11 +135,11 @@ class EndpointDetector:
         if self._state is _State.SPEECH:
             self._pause_target_s = silence_ms / 1000
 
-    def end_now(self, now: float) -> Decision:
+    def end_now(self, now: float, reason: EndReason = "model") -> Decision:
         """End the current utterance at once (the turn model judged it complete)."""
         if self._state is not _State.SPEECH:
             raise RuntimeError("end_now() called outside an utterance")
-        return self._end(now, "model")
+        return self._end(now, reason)
 
     def silence_s(self, now: float) -> float:
         """How long the current utterance has been silent (0 while speaking)."""

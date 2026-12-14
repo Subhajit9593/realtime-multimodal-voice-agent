@@ -15,9 +15,14 @@ one at a time to see what it costs:
     select   uniform over the history | live (diff gate + spread over the last window_s)
     prompt   letter: "<question> A. .. B. .. C. .. Answer with the option's letter ..."
              live  : our voice system prompt, free spoken answer, scored by meaning
+    system   auto (the voice system prompt with --prompt live only) | config | none
     question spoken (the clip's sentence "Q? Is it A, B, or C?") | enumerated ("Q? Is it: option
              one, A; option two, B; or option three, C?": options cannot run together) | asr
-             (Whisper's transcript of the spoken question)
+             (Whisper's transcript of the spoken question) | listed (the question with the
+             options as an "A. .." list, free answer: the true options, an upper bound)
+    choices  off | letter: options found in the (spoken or ASR) question by the agent's parser
+             (voice_agent/llm/choices.py) become a lettered list; one forced letter; the
+             chosen option's words are the spoken answer and are scored like any free answer
 
 Sub-commands:
     run         evaluate one setting -> runs/<ts>_acc_<name>/{results.jsonl,summary.json}
@@ -46,6 +51,7 @@ import math
 import random
 import re
 import statistics
+import sys
 import time
 import uuid
 from dataclasses import asdict, dataclass, field
@@ -59,6 +65,7 @@ import numpy as np
 
 from voice_agent.config import REPO_ROOT, load_config
 from voice_agent.core.events import KeyframeAdded
+from voice_agent.llm.choices import parse_choices
 from voice_agent.metrics.accuracy import score_multiple_choice
 from voice_agent.vision.filters import FrameFilter
 from voice_agent.vision.stage import KeyframeBuffer, resize_to_max_pixels
@@ -262,6 +269,9 @@ def question_text(args: argparse.Namespace, item: Item, transcripts: dict[str, s
         return f"{item.question}\n{opts}\n{LETTER_POST}"
     if args.question == "asr":
         return transcripts[item.clip_id]
+    if args.question == "listed":  # the options as a list, as in the letter prompt
+        opts = "\n".join(f"{LETTERS[i]}. {o}" for i, o in enumerate(item.options))
+        return f"{item.question}\n{opts}"
     if args.question == "enumerated":  # spoken-style, but options cannot run together
         nums = ["one", "two", "three", "four", "five"]
         opts = [f"option {nums[i]}, {o.strip().rstrip('.')}" for i, o in enumerate(item.options)]
@@ -270,7 +280,9 @@ def question_text(args: argparse.Namespace, item: Item, transcripts: dict[str, s
 
 
 def score(args: argparse.Namespace, item: Item, text: str) -> tuple[int | None, bool]:
-    if args.prompt == "letter":
+    # a listed question may be answered with the label alone ("B" / "B. moving")
+    labelled = args.question == "listed" and re.match(r"\(?([A-E])\)?(?:[.:]|\s*$)", text.strip())
+    if args.prompt == "letter" or labelled:
         m = re.search(r"\b([A-E])\b", text.strip()) or re.match(r"([A-E])", text.strip())
         pred = LETTERS.index(m.group(1)) if m else None
         pred = pred if pred is not None and pred < len(item.options) else None
@@ -297,6 +309,8 @@ class Result:
     prewarm_ms: float | None = None
     error: str | None = None
     sent_at: float | None = None  # wall-clock time the measured request was sent (epoch s)
+    choice_n: int | None = None  # --choices letter: options found in the question (None: none)
+    reply: str | None = None  # --choices letter: the model's raw reply (the letter)
 
 
 async def chat(
@@ -338,14 +352,19 @@ async def evaluate(args: argparse.Namespace, items: list[Item], out_dir: Path) -
 
     async def one(session: aiohttp.ClientSession, item: Item, content: list, meta: dict) -> None:
         q = question_text(args, item, transcripts)
+        choice = parse_choices(q) if args.choices == "letter" else None
+        if choice:  # the agent's llm.choices: letter (voice_agent/llm/choices.py)
+            q = choice.prompt(q)
         messages: list[dict[str, Any]] = []
-        if args.prompt == "live":
+        if args.system == "config" or (args.system == "auto" and args.prompt == "live"):
             messages.append({"role": "system", "content": args.system_prompt})
         user = {"role": "user", "content": [*content, {"type": "text", "text": q}]}
         body: dict[str, Any] = {
             "model": args.model, "messages": [*messages, user],
             "max_tokens": args.max_tokens, "temperature": args.temperature,
         }  # fmt: skip
+        if choice:
+            body.update(max_tokens=2, structured_outputs={"choice": choice.letters()})
         if meta.get("mm_processor_kwargs"):
             body["mm_processor_kwargs"] = meta["mm_processor_kwargs"]
         if meta.get("media_io_kwargs"):
@@ -369,12 +388,16 @@ async def evaluate(args: argparse.Namespace, items: list[Item], out_dir: Path) -
                 error = None
             except (RuntimeError, aiohttp.ClientError, TimeoutError) as exc:
                 text, ptoks, ttft, total, error = "", None, None, None, repr(exc)[:300]
+        reply = None
+        if choice:  # what the user hears: the chosen option's words
+            reply, text = text, choice.answer(text) or ""
         pred, ok = score(args, item, text)
         r = Result(
             item.clip_id, item.video_id, item.area, item.reasoning, item.answer_id, pred, ok,
             text, ptoks, meta.get("n_images", 0), meta.get("times", []),
             round(ttft, 1) if ttft else None, round(total, 1) if total else None,
             round(prewarm_ms, 1) if prewarm_ms else None, error, round(sent_at, 3),
+            len(choice.options) if choice else None, reply,
         )  # fmt: skip
         results.append(r)
         fout.write(json.dumps(asdict(r)) + "\n")
@@ -559,6 +582,14 @@ def cmd_run(args: argparse.Namespace) -> None:
     (out_dir / "summary.json").write_text(json.dumps(summary, indent=1))
     print(out_dir)
     print(json.dumps(summary))
+    if summary["errors"]:  # e.g. HTTP 400 "too many videos": scored as wrong, so say it loudly
+        first = next(r.error for r in results if r.error)
+        print(
+            f"WARNING: {summary['errors']} of {summary['n']} requests failed and count as wrong"
+            f" answers; first error: {first}",
+            file=sys.stderr,
+        )
+        raise SystemExit(2)
 
 
 def cmd_transcribe(args: argparse.Namespace) -> None:
@@ -675,8 +706,18 @@ def main() -> None:
     r.add_argument("--max-frames", type=int, default=768)
     r.add_argument("--video-tokens", type=int, default=24576, help="video mode: token budget")
     r.add_argument("--prompt", choices=["letter", "live"], default="live")
-    r.add_argument("--question", choices=["spoken", "enumerated", "asr"], default="spoken")
+    r.add_argument("--system", choices=["auto", "config", "none"], default="auto")
+    r.add_argument(
+        "--question", choices=["spoken", "enumerated", "asr", "listed"], default="spoken"
+    )
     r.add_argument("--transcripts", type=Path, help="from `transcribe` (for --question asr)")
+    r.add_argument(
+        "--choices",
+        choices=["off", "letter"],
+        default="off",
+        help="letter: options found in the question -> lettered list, forced one-letter "
+        "reply, the option's words are the answer (the agent's llm.choices)",
+    )
     r.add_argument("--max-tokens", type=int, default=128)
     r.add_argument("--temperature", type=float, default=0.0)
     r.add_argument("--concurrency", type=int, default=8)

@@ -24,8 +24,22 @@ import cv2
 import numpy as np
 
 
+def window_start(until_s: float, window_s: float, step_s: float | None) -> float:
+    """Start of the window ending at ``until_s``: ``window_s`` back, moved back to a multiple
+    of ``step_s`` (see :func:`chunk_times`)."""
+    start = max(0.0, until_s - window_s)
+    if step_s is not None and step_s > 0:
+        start = math.floor(start / step_s + 1e-9) * step_s
+    return start
+
+
 def chunk_times(
-    until_s: float, window_s: float, chunk_s: float, fps: float, stride_s: float | None = None
+    until_s: float,
+    window_s: float,
+    chunk_s: float,
+    fps: float,
+    stride_s: float | None = None,
+    start_s: float | None = None,
 ) -> list[list[float]]:
     """Frame times per chunk, oldest first, covering at least the last ``window_s`` seconds.
 
@@ -38,11 +52,9 @@ def chunk_times(
     moves, the first video changes and everything after it is computed again (~1.2 s for 16 s
     of video on an A6000). With ``stride_s`` > ``chunk_s`` the start moves only every
     ``stride_s`` seconds; in between, each new chunk just extends the cached prefix.
+    ``start_s`` given: the window starts there instead (a held start, see VideoChunker.hold).
     """
-    start = max(0.0, until_s - window_s)
-    step = stride_s or chunk_s
-    if step > 0:
-        start = math.floor(start / step + 1e-9) * step
+    start = window_start(until_s, window_s, stride_s or chunk_s) if start_s is None else start_s
     first, last = math.ceil(start * fps - 1e-9), math.floor(until_s * fps + 1e-9)
     times = [n / fps for n in range(first, last + 1)]
     if chunk_s <= 0:
@@ -110,6 +122,11 @@ class VideoChunker:
     Grid slot ``n`` (time ``n / fps``) takes the first frame at or after that time. A finished
     chunk's data URL is built once and reused, so every request sends identical bytes for it
     (vLLM's prefix cache needs an identical prefix) with the same id.
+
+    ``hold_s`` > 0: :meth:`hold` keeps the window start where it is (the LLM stage holds it
+    while the user speaks, until the answer is generated), so the window grows instead of
+    moving, by at most ``hold_s`` seconds. Moving it means encoding the whole window again
+    (~650 ms of GPU for 16 s at 1 fps); right before an answer that time is added to it.
     """
 
     def __init__(
@@ -119,9 +136,12 @@ class VideoChunker:
         chunk_s: float,
         stride_s: float | None = None,
         quality: int = 85,
+        hold_s: float = 0.0,
     ) -> None:
         self.fps, self.window_s, self.chunk_s, self.quality = fps, window_s, chunk_s, quality
         self.stride_s = stride_s or chunk_s
+        self.hold_s = hold_s
+        self._held: float | None = None  # window start kept by hold()
         self._frames: dict[int, str | None] = {}  # grid slot -> JPEG base64 (None: being encoded)
         self._done: dict[int, VideoItem] = {}  # finished chunk index -> its video item
         self.newest_s = 0.0  # stream time of the newest stored frame
@@ -140,7 +160,7 @@ class VideoChunker:
         self._frames[n] = frame_b64
         self.newest_s = max(self.newest_s, stream_t_s)
         # older frames can no longer be in a window
-        keep_s = self.window_s + self.stride_s + self.chunk_s
+        keep_s = self.window_s + self.stride_s + self.hold_s + self.chunk_s
         oldest = math.floor((n / self.fps - keep_s) * self.fps)
         for old in [k for k in self._frames if k < oldest]:
             del self._frames[old]
@@ -151,13 +171,32 @@ class VideoChunker:
     def chunk_index(self, stream_t_s: float) -> int:
         return math.floor(stream_t_s / self.chunk_s + 1e-9)
 
+    def hold(self) -> None:
+        """Keep the current window start until :meth:`release` (no-op without ``hold_s``)."""
+        if self.hold_s > 0 and self._held is None:
+            self._held = window_start(self.newest_s, self.window_s, self.stride_s)
+
+    def release(self) -> None:
+        self._held = None
+
+    def _start(self, until: float) -> float | None:
+        """The held start while it is valid; None: the usual start."""
+        if self._held is None:
+            return None
+        if until - self._held > self.window_s + self.stride_s + self.hold_s + 1e-9:
+            self._held = None  # held too long (no answer came): move after all
+            return None
+        return self._held
+
     def videos(
         self, until_s: float | None = None, finished_only: bool = False
     ) -> tuple[list[VideoItem], list[float]]:
         """(video items, frame times) of the window ending at ``until_s`` (default: newest)."""
         until = self.newest_s if until_s is None else until_s
-        items, times = [], []
-        for c in chunk_times(until, self.window_s, self.chunk_s, self.fps, self.stride_s):
+        items: list[VideoItem] = []
+        times: list[float] = []
+        start = self._start(until)
+        for c in chunk_times(until, self.window_s, self.chunk_s, self.fps, self.stride_s, start):
             k = self.chunk_index(c[0])
             finished = (k + 1) * self.chunk_s <= until + 1e-9
             if finished_only and not finished:

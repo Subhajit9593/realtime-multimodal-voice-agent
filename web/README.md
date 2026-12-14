@@ -15,8 +15,22 @@ Behaviour: mic with echo cancellation/noise suppression/AGC; JPEG frames from a 
 (max side 640, quality 0.8, fps field, default 5); gapless per-turn playback; `interrupt {turn_id}`
 stops that turn's scheduled audio and drops its later chunks (stop time is logged); reconnect with
 exponential backoff 0.1 -> 2 s, 2 s audio resend ring, resume via `session_id` (seq restarts at 0 if
-`resumed` is false); video is dropped while disconnected. The latency table shows every `stages_ms`
-key as it arrives plus `client_audio_start` (ms from receiving `speech_ended` to the first answer sample
-being scheduled to play).
+`resumed` is false); video is dropped while disconnected.
 
-Dev server without models: `python scratch/webclient/fake_server.py` (from Wipro_project, after `source env.sh`).
+Timing, measured in the browser (`performance.now()` clock; the panel at the top left and the
+first two table columns):
+- **response**: when the first answer sample at or above -40 dBFS comes out of the speakers
+  (`AudioContext.getOutputTimestamp`) minus when the mic frame holding the VAD's speech end
+  (`speech_ended.stream_t_s`) reached the page. It includes the network both ways and the
+  playback buffer, but not the mic's own input latency (~10-20 ms).
+- **barge-in stop**: when the interrupted answer goes silent at the speakers minus when the
+  frame holding the new speech's start (`speech_started.stream_t_s`) reached the page.
+  "before audio" means it was cut before it was heard; "continued" means the user went on
+  speaking and the turns were merged.
+- The other columns are the server's `stages_ms` (`ttfab_server`: end of speech to the first
+  answer audio sent). *Save results* downloads every turn's text and timings as JSON.
+
+**Use headphones.** Browsers' echo cancellation is not guaranteed to cancel WebAudio playback.
+Through loudspeakers the agent may hear its own answer; with `phase4.yaml` (barge-in) it would
+then cut itself off after ~64 ms. Tested in a desktop browser with headphones over an SSH port forward
+(report §5.6); loudspeakers are not tested.

@@ -1,0 +1,8 @@
+# Step 17 (2026-12-13): Q16 + Kokoro's ONNX Runtime cuDNN convolution search DEFAULT (no search).
+# Every phrase gives Kokoro's decoder new convolution shapes; EXHAUSTIVE (and HEURISTIC) re-plan
+# every convolution at each shape change. Offline (GPU, one CPU core), phrases in rotation: a
+# 2-word first segment 151 -> 115 ms, 8-14-word segments 204 -> 171 ms (p50). A phrase-cache
+# miss on the first segment bounded 7 of 36 Q16 answers (synth ~155 ms after the first tokens).
+extends: Q16_trim.yaml
+run: {name: Q17_ttsdefault}
+tts: {cudnn_conv_algo_search: DEFAULT}

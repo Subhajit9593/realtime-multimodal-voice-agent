@@ -122,9 +122,14 @@ class SpeechPreview(Event):
 
 
 @dataclass(frozen=True, slots=True, kw_only=True, eq=False)
-class PartialTranscript(Event):
-    """Interim ASR hypothesis while the user is still speaking."""
+class PreviewTranscript(Event):
+    """The text of a :class:`SpeechPreview` (same ``turn_id`` and ``stream_t_s``).
 
+    Published only for ``turn.question_hint``: the VAD stage reads it while it is still
+    deciding whether the user has finished.
+    """
+
+    stream_t_s: float
     text: str
 
 

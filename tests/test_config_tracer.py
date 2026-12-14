@@ -12,6 +12,7 @@ from voice_agent.config import DEFAULT_CONFIG, load_config
 from voice_agent.core.events import (
     AudioOutSent,
     FinalTranscript,
+    Interrupt,
     LLMDone,
     LLMRequest,
     LLMToken,
@@ -28,15 +29,16 @@ def test_default_config_loads() -> None:
     cfg = load_config(DEFAULT_CONFIG)
     assert cfg.audio.sample_rate == 16000
     assert cfg.llm.base_url == "http://127.0.0.1:8000/v1"
-    assert cfg.asr.streaming is False  # baseline: all optimisations off
+    assert cfg.asr.preview_silence_ms is None  # baseline: all optimisations off
+    assert cfg.tts.streaming is False and cfg.llm.stream is False
 
 
 def test_overrides_are_typed() -> None:
     cfg = load_config(
-        DEFAULT_CONFIG, ["llm.max_tokens=64", "asr.streaming=true", "vad.threshold=0.6"]
+        DEFAULT_CONFIG, ["llm.max_tokens=64", "asr.preview_silence_ms=96", "vad.threshold=0.6"]
     )
     assert cfg.llm.max_tokens == 64
-    assert cfg.asr.streaming is True
+    assert cfg.asr.preview_silence_ms == 96
     assert cfg.vad.threshold == pytest.approx(0.6)
 
 
@@ -78,6 +80,12 @@ def test_tracer_stage_math(tmp_path: Path) -> None:
     assert rows[0]["meta"]["n_tokens"] == 5
     assert json.dumps(rows[0])  # serialisable
 
+    # the user talks over the answer after all its audio was sent (after its TurnEnded):
+    # no second, empty row for the turn (the browser showed it instead of the real one)
+    tr.observe(Interrupt(turn_id=1, t_ns=t0 + 2500 * MS))
+    tr.observe(TurnEnded(turn_id=1, t_ns=t0 + 2501 * MS, cancelled=True, reason="barge_in"))
+    assert len(load_rows(out)) == 1
+
 
 def test_summarise_percentiles() -> None:
     rows = [{"stages_ms": {"ttfab_server": float(v), "asr": None}} for v in range(1, 101)]
@@ -111,8 +119,9 @@ def test_recommended_configs_are_the_measured_ones():
     # phase3.yaml spells its settings out; configs/ablation/ adds them one at a time, and that
     # chain is what was measured (notes/phase3_results.md)
     p3, p4 = _resolved("phase3.yaml"), _resolved("phase4.yaml")
-    assert p3 == _resolved("ablation/Q14_fps1.yaml")
+    assert p3 == _resolved("ablation/Q33_question_hint.yaml")
     # phase4.yaml = phase3.yaml + barge-in, nothing else
     assert p4["interrupt"]["barge_in"] and not p3["interrupt"]["barge_in"]
+    assert p4 == _resolved("ablation/Q33b_bargein.yaml")  # its barge-in benchmark
     p4["interrupt"] = p3["interrupt"]
     assert p4 == p3

@@ -42,6 +42,12 @@ Notes on licenses:
   `espeakng-loader` or `av` is ever installed.
 * **torchcodec** (BSD-3-Clause) is pulled in by vLLM, but we uninstall it: its current
   wheel is a CUDA 13 build that crashes vLLM on a CUDA 12 driver.
+* **Other licenses in the environment, installed by vLLM and its dependencies, not imported by
+  our code** (checked with `pip show`, 2026-12-14): pycountry 26.2.16 (**LGPL-2.1-only**, comes
+  with vLLM's `mistral_common`), certifi and tqdm (**MPL-2.0**, file-level copyleft; unmodified),
+  and the NVIDIA CUDA / cuDNN / NCCL wheels (NVIDIA's proprietary redistributable license).
+  The conda base also holds system libraries such as `readline` (GPL-3.0). The precise claim is
+  therefore: **no GPL Python package is installed or imported** (enforced by `setup_env.sh`).
 
 ### Development-only tools (not part of the runtime)
 

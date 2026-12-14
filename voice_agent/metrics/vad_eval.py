@@ -126,17 +126,13 @@ def score_turns(
         next_start = refs[i + 1]["start_s"] if i + 1 < len(refs) else float("inf")
         sc.n_ref_turns += 1
         sc.n_holds += ref.get("hold") is not None
-        inside = [d for d in accepted if rs < d.end_s < re_ - tol_s]  # type: ignore[operator]
+        inside = [d for d in accepted if rs < d.end_s < re_ - tol_s]
         if inside:
             sc.cutoffs += 1
             hold = ref.get("hold")
-            if hold and any(hold[0] - 0.3 <= d.end_s <= hold[1] for d in inside):  # type: ignore[operator]
+            if hold and any(hold[0] - 0.3 <= d.end_s <= hold[1] for d in inside):
                 sc.cutoffs_at_hold += 1
-        ends = [
-            d
-            for d in accepted
-            if re_ - tol_s <= d.end_s <= min(re_ + 0.5, next_start)  # type: ignore[operator]
-        ]
+        ends = [d for d in accepted if re_ - tol_s <= d.end_s <= min(re_ + 0.5, next_start)]
         delay = reason = None
         if ends:
             first = min(ends, key=lambda d: d.decided_at_s or 0.0)

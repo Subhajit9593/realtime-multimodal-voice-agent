@@ -1,0 +1,20 @@
+# Step 27 (2026-12-14): Q20 (= phase3.yaml) + ASR reuse: audio that continues an earlier
+# transcription after >= 150 ms of quiet is transcribed only from there on, with the earlier text
+# as Whisper's context (voice_agent/asr/reuse.py). In Q20 the answers whose speculation came too
+# late waited ~85 ms for Whisper on the whole question. Offline replay (36 questions, a
+# transcription at every 64 ms pause as live): last Whisper call p50 / p90 123 / 184 -> 69 / 103 ms,
+# reused in 31 of 36, WER 3.6 -> 3.5%; but a long pause inside an option list now shows as a
+# sentence end ("Is it A? B. Or C?"), so the answer accuracy needs checking.
+# Measured live, two quiet-slice rounds against a Q20 control, hosts swapped in the second:
+#   round 11: clean first audible p50 / p90 389 / 497 vs 429 / 570 ms (that control was slow:
+#             its Whisper took p50 85 ms instead of ~46), all turns 389 / 551 vs 450 / 900
+#   round 12: 390 / 439 vs 389 / 475 ms, all turns 390 / 498 vs 389 / 612, under 500 ms 32 vs 31
+# The median does not move (it waits for the 300 ms decision); the tail does: answers whose
+# speculation came too late 12 and 7 vs 25 and 16, Whisper on them p50 ~18 vs 63-123 ms.
+# Offline accuracy (401 PT-valid, Whisper transcripts, same command as VJ16s16c2f1_asr):
+# 50.9 vs 50.6%, paired +0.2 points [-3.0, +3.5]; 217 transcripts differ (mostly punctuation),
+# flips 22 / 21. Runs: runs/20261214_113255_ws_Q27_asr_reuse, runs/20261214_120403_ws_Q27_asr_reuse_r12,
+# runs/20261214_122655_acc_VJ16_asr_reuse150 (vs ..._acc_VJ16_asr_whole_r2). phase3.yaml was this file until Q29.
+extends: Q20_prewarm_frames.yaml
+run: {name: Q27_asr_reuse}
+asr: {reuse_min_pause_ms: 150}

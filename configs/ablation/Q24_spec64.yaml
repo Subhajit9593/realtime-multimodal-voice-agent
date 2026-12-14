@@ -1,0 +1,14 @@
+# Step 24 (2026-12-13): Q20 (= phase3.yaml) + speculation at 64 ms of silence (was 96), the same
+# moment as the ASR preview. In Q20, 14 of 36 questions had their speculative answer ready only
+# after the real decision (first audio p50 438 ms): speculation ~110 ms after the speech end,
+# Whisper ~80, LLM first token ~55, first two words + Kokoro on a phrase-cache miss ~190 ms.
+# Starting ~32 ms earlier gives those answers that much more time; the decision (300 ms) and so
+# the number of early answers heard do not change. (Q21 = Q18 + this ran on a throttled slice.)
+# Measured (round 9, quiet slice, same session as a Q20 control): REJECTED. Clean first audible
+# p50 / p90 390 / 547 vs 390 / 478 ms, per clip p50 0 ms. Speculations fired ~22 ms earlier
+# (p50 88 vs 110 ms), but now coincide with the ASR preview: Whisper on the late answers took
+# p50 117 vs 84 ms, which ate the gain. runs/20261213_211055_ws_Q24_spec64 vs
+# runs/20261213_211043_ws_Q20_ctrl_r9.
+extends: Q20_prewarm_frames.yaml
+run: {name: Q24_spec64}
+turn: {speculative_silence_ms: 64}

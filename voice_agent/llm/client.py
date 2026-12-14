@@ -12,7 +12,7 @@ HTTP connection, and vLLM aborts the request (frees the GPU) when the client goe
 from __future__ import annotations
 
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -39,6 +39,7 @@ class VLMClient:
         self.model = model
         self.timeout = aiohttp.ClientTimeout(total=timeout_s)
         self._session: aiohttp.ClientSession | None = None
+        self._token_ids: dict[str, int] = {}  # token_ids(): asked once per text
 
     async def __aenter__(self) -> VLMClient:
         self._session = aiohttp.ClientSession(timeout=self.timeout)
@@ -57,7 +58,7 @@ class VLMClient:
         temperature: float,
         stream: bool,
         extra: dict[str, Any] | None = None,
-    ) -> AsyncIterator[str]:
+    ) -> AsyncGenerator[str, None]:
         """Yield the answer text, piece by piece (``extra``: more request fields)."""
         assert self._session is not None, "use `async with VLMClient(...)`"
         body: dict[str, Any] = {
@@ -95,6 +96,27 @@ class VLMClient:
                     piece = choice.get("delta", {}).get("content")
                     if piece:
                         yield piece
+
+    async def token_ids(self, texts: list[str]) -> list[int]:
+        """The token id of each text, which must be a single token (vLLM's ``/tokenize``).
+        Cached: the client is shared by every session, so each text is asked once."""
+        assert self._session is not None, "use `async with VLMClient(...)`"
+        url = self.url.rsplit("/v1/", 1)[0] + "/tokenize"
+        ids = []
+        for text in texts:
+            if text in self._token_ids:
+                ids.append(self._token_ids[text])
+                continue
+            body = {"model": self.model, "prompt": text, "add_special_tokens": False}
+            async with self._session.post(url, json=body) as resp:
+                if resp.status != 200:
+                    raise RuntimeError(f"tokenize HTTP {resp.status}: {(await resp.text())[:200]}")
+                tokens = (await resp.json())["tokens"]
+            if len(tokens) != 1:
+                raise ValueError(f"{text!r} is {len(tokens)} tokens, not one")
+            self._token_ids[text] = tokens[0]
+            ids.append(tokens[0])
+        return ids
 
     @staticmethod
     def _read_usage(data: dict[str, Any], gen: Generation) -> None:

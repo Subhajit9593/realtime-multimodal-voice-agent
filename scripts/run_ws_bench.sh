@@ -7,6 +7,7 @@
 # The vLLM server must already be running (scripts/serve_vlm.py).
 #
 # Usage: scripts/run_ws_bench.sh CONFIG NAME [ws_bench args...]
+#   BENCH=benchmarks/ws_session_bench.py scripts/run_ws_bench.sh ... for multi-question sessions
 #   e.g. scripts/run_ws_bench.sh configs/phase1.yaml ws_phase1 --clips ../data/clips/pt_sample
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -28,4 +29,5 @@ for _ in $(seq 1 120); do
   sleep 1
 done
 grep -q "listening on" "$LOG" || { echo "server did not start"; tail -20 "$LOG"; exit 1; }
-python benchmarks/ws_bench.py --config "$CONFIG" --url "ws://127.0.0.1:$PORT" --name "$NAME" "$@"
+python "${BENCH:-benchmarks/ws_bench.py}" --config "$CONFIG" --url "ws://127.0.0.1:$PORT" \
+  --name "$NAME" "$@"

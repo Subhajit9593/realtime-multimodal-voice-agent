@@ -1,0 +1,11 @@
+# Step 28 (2026-12-14): Q27 (= phase3.yaml) + conversation memory, 4 turns (the challenge requires
+# context across turns; review finding C2). Default prompt layout: the remembered turns come
+# before [video + question], so every new turn changes the text in front of the video and the
+# prefix-cached video (~3.4k tokens + vision encoder) is computed again by the next prewarm.
+# Measured on multi-question sessions (benchmarks/build_session_clips.py, ws_session_bench.py):
+# round 13 (runs/20261214_125812_ws_Q28_history, vs Q29 on the other host): follow-up questions
+# LLM first token p50/p90 62/128 ms (Q29: 63/70); 52 of 514 prewarms over 500 ms (Q29: 22),
+# up to 1.15 s each (the video again after every answer). Not adopted: Q29 instead.
+extends: Q27_asr_reuse.yaml
+run: {name: Q28_history}
+llm: {history_turns: 4}

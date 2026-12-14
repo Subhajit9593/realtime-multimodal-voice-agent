@@ -125,7 +125,12 @@ class _Out:
 
 def decode_jpeg(data: bytes) -> np.ndarray | None:
     """JPEG bytes -> RGB uint8 array (None if the bytes are not a valid image)."""
-    bgr = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
+    if not data:
+        return None  # cv2.imdecode raises on an empty buffer instead of returning None
+    try:
+        bgr = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
+    except cv2.error:
+        return None
     return None if bgr is None else cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
 
 

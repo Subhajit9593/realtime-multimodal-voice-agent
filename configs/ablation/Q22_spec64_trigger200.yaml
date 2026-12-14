@@ -1,0 +1,4 @@
+# Step 22 (2026-12-13): Q21 + the real end-of-turn decision at 200 ms of silence (as Q19 on Q18).
+extends: Q21_spec64.yaml
+run: {name: Q22_spec64_trigger200}
+turn: {trigger_silence_ms: 200}

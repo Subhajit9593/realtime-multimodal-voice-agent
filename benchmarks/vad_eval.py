@@ -9,6 +9,12 @@ really runs for every pause, and its compute time is measured and added to the d
 Usage:
     python benchmarks/vad_eval.py --sessions ../data/clips/vad_eval            # default sweep
     python benchmarks/vad_eval.py --sessions ... --config name:key=val,key=val  # custom
+    python benchmarks/vad_eval.py --sessions ... --asr --config ...  # transcribe the pauses
+
+``--asr`` runs Whisper on every early-transcription request (``asr.preview_silence_ms``) and
+hands the text back to the stage two frames (40 ms) later, as the agent's ASR would; needed
+for ``turn.question_hint``. Speculation is not modelled: use ``turn.speculative_silence_ms=null``
+(speculation never changes when a turn really ends).
 Writes runs/<timestamp>_vad_eval/{results.json,report.md}.
 """
 
@@ -27,7 +33,14 @@ import numpy as np
 
 from voice_agent.config import load_config
 from voice_agent.core.bus import EventBus
-from voice_agent.core.events import AudioFrame, SpeechEnded, SpeechStarted, TurnEnded
+from voice_agent.core.events import (
+    AudioFrame,
+    PreviewTranscript,
+    SpeechEnded,
+    SpeechPreview,
+    SpeechStarted,
+    TurnEnded,
+)
 from voice_agent.core.queues import DropPolicy
 from voice_agent.metrics.vad_eval import (
     DetectedTurn,
@@ -99,19 +112,26 @@ def silero_probs(pcm: np.ndarray) -> np.ndarray:
     return np.array([vad(x[i * WIN : (i + 1) * WIN]) for i in range(n)])
 
 
+ASR_DELAY_FRAMES = 2  # preview text reaches the stage 40 ms after the request (ASR p50 ~20 ms)
+
+
 async def run_session(
-    cfg: Any, pcm: np.ndarray, probs: np.ndarray, turn_model: Any
-) -> tuple[list[DetectedTurn], list[tuple[int, float, float, float]]]:
+    cfg: Any, pcm: np.ndarray, probs: np.ndarray, turn_model: Any, asr: Any = None,
+    asr_cache: dict[bytes, str] | None = None,
+) -> tuple[list[DetectedTurn], list[tuple[int, float, float, float]]]:  # fmt: skip
     bus = EventBus()
     sub = bus.subscribe(
         SpeechStarted, SpeechEnded, TurnEnded, name="eval", maxsize=100_000, policy=DropPolicy.BLOCK
     )
+    previews = bus.subscribe(SpeechPreview, name="previews", maxsize=1000, policy=DropPolicy.BLOCK)
     vad = ReplayVAD()
     vad.probs = probs
     stage = VADStage(
         bus, cfg.vad, cfg.audio, vad, cfg.turn, turn_model if cfg.turn.detector != "none" else None,
-        subscribe=False,
+        subscribe=False, preview_silence_ms=cfg.asr.preview_silence_ms if asr else None,
     )  # fmt: skip
+    cache = asr_cache if asr_cache is not None else {}
+    due: list[tuple[int, PreviewTranscript]] = []
     step = 16_000 * FRAME_MS // 1000
     n = (len(probs) * WIN) // step  # do not run past the scored windows
     for k in range(n):
@@ -119,6 +139,20 @@ async def run_session(
         await stage.process(
             AudioFrame(pcm=frame.tobytes(), sample_rate=16_000, seq=k, stream_t_s=k * step / 16_000)
         )
+        while not previews.queue.empty():
+            pv = previews.queue.get_nowait()
+            assert isinstance(pv, SpeechPreview)
+            if pv.audio not in cache:
+                audio = np.frombuffer(pv.audio, np.int16).astype(np.float32) / 32768.0
+                cache[pv.audio] = asr.transcribe_detailed(audio).text
+            text = PreviewTranscript(
+                turn_id=pv.turn_id, stream_t_s=pv.stream_t_s, text=cache[pv.audio]
+            )
+            due.append((k + ASR_DELAY_FRAMES, text))
+        for _, pt in [d for d in due if d[0] <= k]:
+            stage.on_preview_text(pt)
+        due = [d for d in due if d[0] > k]
+    previews.close()
     turns: dict[int, DetectedTurn] = {}
     while not sub.queue.empty():
         ev = sub.queue.get_nowait()
@@ -136,7 +170,7 @@ async def run_session(
 
 
 def evaluate(
-    name: str, overrides: list[str], sessions: list[dict], turn_model: Any
+    name: str, overrides: list[str], sessions: list[dict], turn_model: Any, asr: Any = None
 ) -> dict[str, Any]:
     # a first item ending in .yaml is a config file; the rest are dotted overrides
     cfg = evaluate_cfg(overrides)
@@ -144,11 +178,13 @@ def evaluate(
     total = TurnScores()
     check_ms: list[float] = []
     for s in sessions:
-        detected, checks = asyncio.run(run_session(cfg, s["pcm"], s["probs"], turn_model))
+        detected, checks = asyncio.run(
+            run_session(cfg, s["pcm"], s["probs"], turn_model, asr, s.setdefault("asr", {}))
+        )
         # the model's compute time is real latency on top of the stream-time decision
         ms_by_turn = {tid: ms for tid, _p, ms, _t in checks}
         for d in detected:
-            if d.reason == "model" and d.decided_at_s is not None:
+            if d.reason in ("model", "question") and d.decided_at_s is not None:
                 d.decided_at_s += ms_by_turn.get(d.turn_id, 0.0) / 1000
         check_ms += [ms for _tid, _p, ms, _t in checks]
         sc = score_turns(s["labels"], detected)
@@ -266,6 +302,7 @@ def main() -> None:
         help="name:[configs/x.yaml,]key=val,... (repeatable); default = built-in sweep",
     )
     ap.add_argument("--name", default="vad_eval")
+    ap.add_argument("--asr", action="store_true", help="transcribe pauses (turn.question_hint)")
     args = ap.parse_args()
 
     import torch
@@ -298,11 +335,17 @@ def main() -> None:
 
         turn_model = SmartTurn(load_config().turn)
         turn_model.warm_up()
+    asr = None
+    if args.asr:
+        from voice_agent.asr.whisper_ct2 import WhisperCT2
+
+        asr = WhisperCT2(load_config().asr)
+        asr.warm_up()
 
     results = []
     for name, overrides in sweep.items():
         t = time.perf_counter()
-        r = evaluate(name, overrides, sessions, turn_model)
+        r = evaluate(name, overrides, sessions, turn_model, asr)
         a = r["all"]
         print(
             f"{name:28s} delay p50 {a.get('delay_p50_ms', float('nan')):6.0f} ms  "

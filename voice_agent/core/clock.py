@@ -18,8 +18,3 @@ def now_ns() -> int:
 def ns_to_ms(ns: int) -> float:
     """Convert a nanosecond duration to milliseconds."""
     return ns / 1_000_000
-
-
-def ms_to_ns(ms: float) -> int:
-    """Convert milliseconds to an integer nanosecond duration."""
-    return int(ms * 1_000_000)

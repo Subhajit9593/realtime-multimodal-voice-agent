@@ -79,6 +79,42 @@ def test_video_chunks_are_prewarmed_and_reused():
     assert answer[0][-1]["content"][-1] == {"type": "text", "text": "What is this?"}
 
 
+async def _run_every_frame() -> tuple[FakeClient, int]:
+    bus = EventBus(64)
+    client = FakeClient()
+    vcfg = VisionConfig(input="video", video_fps=2.0, video_window_s=8.0, video_chunk_s=4.0)
+    llm = LLMConfig(prewarm=True, stream=True, prewarm_every_frame=True)
+    stage = LLMStage(bus, llm, vcfg, client)
+    done_sub = bus.subscribe(LLMDone, name="test.done", maxsize=8)
+    task = asyncio.create_task(stage.run())
+    await asyncio.sleep(0)
+    rng = np.random.default_rng(0)
+    for i in range(int(13.3 * 15) + 1):
+        img = rng.integers(0, 255, (36, 64, 3), dtype=np.uint8)
+        await bus.publish(VideoFrame(image=img, seq=i, stream_t_s=i / 15))
+        await asyncio.sleep(0.001)
+    await _until(lambda: stage.video is not None and stage.video.newest_s >= 13.0)
+    await _until(lambda: stage._warming is not None and stage._warming.done())
+    n = len(client.requests)
+    await bus.publish(SpeechPaused(turn_id=1, stream_t_s=13.3))
+    await asyncio.sleep(0.05)
+    n_after_pause = len(client.requests)
+    await bus.publish(FinalTranscript(turn_id=1, text="What is this?"))
+    await asyncio.wait_for(done_sub.get(), 2.0)
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+    return client, n_after_pause - n
+
+
+def test_every_frame_prewarm_has_the_pause_input_cached_already():
+    client, pause_requests = asyncio.run(_run_every_frame())
+    assert pause_requests == 0  # nothing new at the pause: the newest frame's prewarm has it
+    *warms, answer = client.requests
+    assert _videos(warms[-1][0]) == _videos(answer[0])  # the answer is a full cache hit
+    # a prewarm per new frame on the 2 fps grid (13 s), not only per finished chunk
+    assert len(warms) >= 20
+
+
 async def _run_images() -> FakeClient:
     from voice_agent.core.events import KeyframeAdded
 

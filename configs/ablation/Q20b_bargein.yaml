@@ -1,0 +1,5 @@
+# Step 20b (2026-12-13): Q20 + phase4's barge-in (64 ms confirmation) = phase4.yaml until Q27, for
+# its barge-in benchmark.
+extends: Q20_prewarm_frames.yaml
+run: {name: Q20b_bargein}
+interrupt: {barge_in: true, barge_in_min_speech_ms: 64}

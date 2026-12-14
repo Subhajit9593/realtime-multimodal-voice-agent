@@ -131,6 +131,12 @@ class KokoroONNX:
                 pieces.append(self.synth_phonemes(ps[i : i + MAX_PHONEMES], voice, speed))
         return np.concatenate(pieces) if pieces else np.zeros(0, dtype=np.float32)
 
+    def cache_key(self, text: str) -> str:
+        """What synthesize(text) feeds the model, as a string: equal keys give equal audio."""
+        voice = self.cfg.voice
+        ps = [self.phonemize(s, voice) for s in _SENTENCE_SPLIT.split(text.strip()) if s]
+        return f"{voice}|{self.cfg.speed}|" + "|".join(ps)
+
     def warm_up(self) -> None:
         t0 = time.perf_counter()
         self.synthesize("Hello there.")

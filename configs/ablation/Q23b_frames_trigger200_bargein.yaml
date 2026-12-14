@@ -1,0 +1,7 @@
+# Step 23b (2026-12-13): Q23 + phase4's barge-in (64 ms confirmation): the fast variant as a full
+# configuration, to see how long early answers are heard when the 200 ms decision makes more.
+# Measured (round 8, runs/20261213_204518_ws_Q23b_frames_trigger200_bargein): clean first audible
+# 350 / 519 ms, all turns 391 / 540; early answers heard 25 in 17 clips, p50 85 ms each.
+extends: Q23_frames_trigger200.yaml
+run: {name: Q23b_frames_trigger200_bargein}
+interrupt: {barge_in: true, barge_in_min_speech_ms: 64}

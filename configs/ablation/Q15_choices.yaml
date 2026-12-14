@@ -1,0 +1,6 @@
+# Q15: Q14 (= phase3.yaml) + choice mode: "Is it A, B, or C?" -> one forced letter, the chosen
+# option's words are spoken (voice_agent/llm/choices.py). Offline: notes/accuracy_results.md sec. 5.
+extends: Q14_fps1.yaml
+run: {name: Q15_choices}
+llm:
+  choices: letter

@@ -1,0 +1,293 @@
+{
+ "meta": {
+  "n_sessions": 36,
+  "minutes": 18.794266666666662,
+  "n_turns": 144,
+  "n_holds": 67,
+  "n_distractors": 36
+ },
+ "vad": {
+  "all": {
+   "precision": 0.934934934934935,
+   "recall": 0.9674746219183759,
+   "f1": 0.9509264915495826,
+   "tp": 14010.0,
+   "fp": 975.0,
+   "fn": 471.0
+  },
+  "clean": {
+   "precision": 0.939585211902615,
+   "recall": 0.9713353530645538,
+   "f1": 0.9551965165578091,
+   "tp": 4168.0,
+   "fp": 268.0,
+   "fn": 123.0
+  },
+  "kitchen20": {
+   "precision": 0.931185944363104,
+   "recall": 0.9709923664122138,
+   "f1": 0.9506726457399104,
+   "tp": 5088.0,
+   "fp": 376.0,
+   "fn": 152.0
+  },
+  "pink10": {
+   "precision": 0.9349065880039331,
+   "recall": 0.9604040404040404,
+   "f1": 0.9474838066766318,
+   "tp": 4754.0,
+   "fp": 331.0,
+   "fn": 196.0
+  }
+ },
+ "settings": [
+  {
+   "name": "phase3",
+   "overrides": [
+    "configs/phase3.yaml",
+    "turn.speculative_silence_ms=null"
+   ],
+   "all": {
+    "turns": 144,
+    "cutoff_rate": 0.4444444444444444,
+    "cutoff_rate_at_holds": 0.5522388059701493,
+    "missed_rate": 0.006944444444444444,
+    "dropped_rate": 0.0,
+    "false_turns_per_min": 0.37245401079761914,
+    "false_noise": 0,
+    "false_distant": 7,
+    "rejected_noise": 0,
+    "rejected_distant": 18,
+    "end_reasons": {
+     "silence": 25,
+     "model": 118
+    },
+    "delay_mean_ms": 418.17722165019165,
+    "delay_p50_ms": 328.3658653050665,
+    "delay_p90_ms": 546.7999999999987,
+    "delay_p95_ms": 1491.5999999999892,
+    "questions": {
+     "turns": 39,
+     "cutoff_rate": 0.38461538461538464,
+     "fallback_rate": 0.3076923076923077,
+     "delay_p50_ms": 361.43829519299686,
+     "delay_p90_ms": 1355.8000000000013
+    }
+   },
+   "by_condition": {
+    "clean": {
+     "turns": 48,
+     "cutoff_rate": 0.2916666666666667,
+     "cutoff_rate_at_holds": 0.42857142857142855,
+     "missed_rate": 0.0,
+     "dropped_rate": 0.0,
+     "false_turns_per_min": 0.0,
+     "false_noise": 0,
+     "false_distant": 0,
+     "rejected_noise": 0,
+     "rejected_distant": 11,
+     "end_reasons": {
+      "silence": 12,
+      "model": 36
+     },
+     "delay_mean_ms": 466.6117506773053,
+     "delay_p50_ms": 342.83014753646944,
+     "delay_p90_ms": 846.1999999999997,
+     "delay_p95_ms": 1517.5999999999967,
+     "questions": {
+      "turns": 29,
+      "cutoff_rate": 0.27586206896551724,
+      "fallback_rate": 0.27586206896551724,
+      "delay_p50_ms": 360.2772398814586,
+      "delay_p90_ms": 758.9999999999983
+     }
+    },
+    "kitchen20": {
+     "turns": 48,
+     "cutoff_rate": 0.5416666666666666,
+     "cutoff_rate_at_holds": 0.6153846153846154,
+     "missed_rate": 0.020833333333333332,
+     "dropped_rate": 0.0,
+     "false_turns_per_min": 1.0567446728746221,
+     "false_noise": 0,
+     "false_distant": 7,
+     "rejected_noise": 0,
+     "rejected_distant": 7,
+     "end_reasons": {
+      "model": 44,
+      "silence": 3
+     },
+     "delay_mean_ms": 381.44112681050433,
+     "delay_p50_ms": 323.07752194628137,
+     "delay_p90_ms": 481.3627446673813,
+     "delay_p95_ms": 576.4284854616984,
+     "questions": {
+      "turns": 1,
+      "cutoff_rate": 1.0,
+      "fallback_rate": 0.0,
+      "delay_p50_ms": 493.1869143284864,
+      "delay_p90_ms": 493.1869143284864
+     }
+    },
+    "pink10": {
+     "turns": 48,
+     "cutoff_rate": 0.5,
+     "cutoff_rate_at_holds": 0.6,
+     "missed_rate": 0.0,
+     "dropped_rate": 0.0,
+     "false_turns_per_min": 0.0,
+     "false_noise": 0,
+     "false_distant": 0,
+     "rejected_noise": 0,
+     "rejected_distant": 0,
+     "end_reasons": {
+      "silence": 10,
+      "model": 38
+     },
+     "delay_mean_ms": 405.7134521536054,
+     "delay_p50_ms": 315.1237594690084,
+     "delay_p90_ms": 538.2000000000014,
+     "delay_p95_ms": 1423.6999999999998,
+     "questions": {
+      "turns": 9,
+      "cutoff_rate": 0.6666666666666666,
+      "fallback_rate": 0.4444444444444444,
+      "delay_p50_ms": 361.43829519299686,
+      "delay_p90_ms": 1355.8000000000009
+     }
+    }
+   },
+   "turn_check_ms": {
+    "n": 287,
+    "p50": 5.440415348857641,
+    "p95": 7.356194360181687
+   }
+  },
+  {
+   "name": "phase3_question",
+   "overrides": [
+    "configs/phase3.yaml",
+    "turn.speculative_silence_ms=null",
+    "turn.question_hint=true"
+   ],
+   "all": {
+    "turns": 144,
+    "cutoff_rate": 0.4583333333333333,
+    "cutoff_rate_at_holds": 0.582089552238806,
+    "missed_rate": 0.006944444444444444,
+    "dropped_rate": 0.0,
+    "false_turns_per_min": 0.37245401079761914,
+    "false_noise": 0,
+    "false_distant": 7,
+    "rejected_noise": 0,
+    "rejected_distant": 18,
+    "end_reasons": {
+     "question": 10,
+     "model": 119,
+     "silence": 14
+    },
+    "delay_mean_ms": 375.18247388850267,
+    "delay_p50_ms": 321.73639927804487,
+    "delay_p90_ms": 450.7574992895129,
+    "delay_p95_ms": 596.0773019347363,
+    "questions": {
+     "turns": 39,
+     "cutoff_rate": 0.4358974358974359,
+     "fallback_rate": 0.02564102564102564,
+     "delay_p50_ms": 339.72307018935766,
+     "delay_p90_ms": 383.4180036850263
+    }
+   },
+   "by_condition": {
+    "clean": {
+     "turns": 48,
+     "cutoff_rate": 0.3333333333333333,
+     "cutoff_rate_at_holds": 0.5238095238095238,
+     "missed_rate": 0.0,
+     "dropped_rate": 0.0,
+     "false_turns_per_min": 0.0,
+     "false_noise": 0,
+     "false_distant": 0,
+     "rejected_noise": 0,
+     "rejected_distant": 11,
+     "end_reasons": {
+      "question": 6,
+      "model": 37,
+      "silence": 5
+     },
+     "delay_mean_ms": 397.21866598678724,
+     "delay_p50_ms": 338.1672362368571,
+     "delay_p90_ms": 398.57198202721776,
+     "delay_p95_ms": 1136.3499999999908,
+     "questions": {
+      "turns": 29,
+      "cutoff_rate": 0.3448275862068966,
+      "fallback_rate": 0.034482758620689655,
+      "delay_p50_ms": 343.7833491116766,
+      "delay_p90_ms": 378.5139153815813
+     }
+    },
+    "kitchen20": {
+     "turns": 48,
+     "cutoff_rate": 0.5416666666666666,
+     "cutoff_rate_at_holds": 0.6153846153846154,
+     "missed_rate": 0.020833333333333332,
+     "dropped_rate": 0.0,
+     "false_turns_per_min": 1.0567446728746221,
+     "false_noise": 0,
+     "false_distant": 7,
+     "rejected_noise": 0,
+     "rejected_distant": 7,
+     "end_reasons": {
+      "model": 44,
+      "silence": 3
+     },
+     "delay_mean_ms": 380.3118479369948,
+     "delay_p50_ms": 320.7072689048864,
+     "delay_p90_ms": 479.858146388829,
+     "delay_p95_ms": 576.2319058042034,
+     "questions": {
+      "turns": 1,
+      "cutoff_rate": 1.0,
+      "fallback_rate": 0.0,
+      "delay_p50_ms": 490.60093095898696,
+      "delay_p90_ms": 490.60093095898696
+     }
+    },
+    "pink10": {
+     "turns": 48,
+     "cutoff_rate": 0.5,
+     "cutoff_rate_at_holds": 0.6,
+     "missed_rate": 0.0,
+     "dropped_rate": 0.0,
+     "false_turns_per_min": 0.0,
+     "false_noise": 0,
+     "false_distant": 0,
+     "rejected_noise": 0,
+     "rejected_distant": 0,
+     "end_reasons": {
+      "silence": 6,
+      "question": 4,
+      "model": 38
+     },
+     "delay_mean_ms": 348.12376970106953,
+     "delay_p50_ms": 311.60821040906046,
+     "delay_p90_ms": 436.4880969490855,
+     "delay_p95_ms": 487.70000000000107,
+     "questions": {
+      "turns": 9,
+      "cutoff_rate": 0.6666666666666666,
+      "fallback_rate": 0.0,
+      "delay_p50_ms": 312.67268005013625,
+      "delay_p90_ms": 376.0295029111049
+     }
+    }
+   },
+   "turn_check_ms": {
+    "n": 287,
+    "p50": 4.669540096074343,
+    "p95": 5.253545893356204
+   }
+  }
+ ]
+}

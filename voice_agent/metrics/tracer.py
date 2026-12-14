@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import logging
+from collections import deque
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -100,7 +101,12 @@ class LatencyTracer:
         self.on_finish = on_finish  # e.g. send the turn's timings to the client
         self.stages = stages or DEFAULT_STAGES
         self.turns: dict[int, TurnTrace] = {}
-        self.rows: list[dict[str, Any]] = []
+        # finished turns, newest last; bounded so a long session does not grow without limit
+        # (every row is also in trace.jsonl)
+        self.rows: deque[dict[str, Any]] = deque(maxlen=10_000)
+        # turns already written: their later events are ignored (the user may interrupt an
+        # answer whose audio was all sent, i.e. after its TurnEnded; one row per turn)
+        self._finished: deque[int] = deque(maxlen=256)
 
     # -- recording -------------------------------------------------------------------
     def _turn(self, turn_id: int) -> TurnTrace:
@@ -115,6 +121,8 @@ class LatencyTracer:
     def observe(self, ev: Event) -> None:
         """Record one event. Media frames and events without a turn are ignored."""
         if ev.turn_id is None or isinstance(ev, AudioFrame | VideoFrame):
+            return
+        if ev.turn_id in self._finished:
             return
         tr = self._turn(ev.turn_id)
         tr.mark(type(ev).__name__, ev.t_ns)
@@ -139,6 +147,7 @@ class LatencyTracer:
         tr = self.turns.pop(turn_id, None)
         if tr is None:
             return None
+        self._finished.append(turn_id)
         row = {**self.tags, **tr.to_row(self.stages)}
         self.rows.append(row)
         if self.out_path is not None:

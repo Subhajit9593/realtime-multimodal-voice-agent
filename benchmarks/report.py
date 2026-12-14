@@ -4,7 +4,8 @@ Reads ``results.jsonl`` written by ``python -m voice_agent.app`` and prints (and
 ``report.md`` in each run directory):
 
 * TTFAB (end of the user's speech -> first answer audio byte) percentiles and the share of
-  turns under the 500 ms target;
+  turns under the 500 ms target; for ws_bench runs also the time to the first *audible*
+  answer sample (``ttfab_audible_ms``; a segment can start with silence);
 * the per-stage breakdown and each stage's share of TTFAB;
 * multiple-choice accuracy, overall and per question area;
 * ASR word error rate against the known spoken question;
@@ -109,8 +110,12 @@ def overlaps_poll(start: float, end: float, poll: tuple[float, float, float]) ->
 
 
 def interference(rows: list[dict[str, Any]], poll: tuple[float, float, float]) -> dict[str, Any]:
-    """Split TTFAB into turns that did / did not overlap a periodic outside event."""
-    clean, hit, unknown = [], [], 0
+    """Split TTFAB into turns that did / did not overlap a periodic outside event.
+
+    The window is speech end -> first audio byte; the audible TTFAB of the same clean turns
+    is reported alongside (when the run has it).
+    """
+    clean, hit, clean_audible, unknown = [], [], [], 0
     for r in rows:
         t, s, e = r.get("ttfab_true_ms"), r.get("wall_speech_end"), r.get("wall_first_audio")
         if r.get("status") != "ok" or t is None:
@@ -118,10 +123,16 @@ def interference(rows: list[dict[str, Any]], poll: tuple[float, float, float]) -
         if s is None or e is None:
             unknown += 1
             continue
-        (hit if overlaps_poll(s, e, poll) else clean).append(t)
+        if overlaps_poll(s, e, poll):
+            hit.append(t)
+        else:
+            clean.append(t)
+            if r.get("ttfab_audible_ms") is not None:
+                clean_audible.append(r["ttfab_audible_ms"])
     return {
         "poll": poll,
         "clean": pct(clean) if clean else None,
+        "clean_audible": pct(clean_audible) if clean_audible else None,
         "overlapping": pct(hit) if hit else None,
         "unknown": unknown,
     }
@@ -140,6 +151,10 @@ def analyse(rows: list[dict[str, Any]]) -> dict[str, Any]:
     if ttfab:
         out["ttfab"] = pct(ttfab)
         out["under_target"] = sum(t < TARGET_MS for t in ttfab) / len(ttfab)
+    audible = [r["ttfab_audible_ms"] for r in ok if r.get("ttfab_audible_ms") is not None]
+    if audible:
+        out["ttfab_audible"] = pct(audible)
+        out["under_target_audible"] = sum(t < TARGET_MS for t in audible) / len(audible)
 
     stages: dict[str, list[float]] = defaultdict(list)
     for r in ok:
@@ -148,10 +163,11 @@ def analyse(rows: list[dict[str, Any]]) -> dict[str, Any]:
                 stages[k].append(v)
     out["stages"] = {k: pct(v) for k, v in stages.items()}
 
-    out["accuracy"] = sum(bool(r["correct"]) for r in ok) / len(ok) if ok else None
+    # over every clip: one that got no answer (timeout, error) counts as wrong
+    out["accuracy"] = sum(bool(r.get("correct")) for r in ok) / len(rows) if rows else None
     by_area: dict[str, list[bool]] = defaultdict(list)
-    for r in ok:
-        by_area[r.get("area") or "?"].append(bool(r["correct"]))
+    for r in rows:
+        by_area[r.get("area") or "?"].append(r.get("status") == "ok" and bool(r.get("correct")))
     out["accuracy_by_area"] = {a: (sum(v) / len(v), len(v)) for a, v in sorted(by_area.items())}
 
     err = n_ref = exact = 0
@@ -172,6 +188,8 @@ def analyse(rows: list[dict[str, Any]]) -> dict[str, Any]:
     # newer runs: turns answered out loud besides the question, and deliberate rejections
     if any("false_answers" in r for r in rows):
         out["false_answers"] = sum(r.get("false_answers", 0) for r in rows)
+        if any("false_answers_audible" in r for r in rows):
+            out["false_answers_audible"] = sum(r.get("false_answers_audible", 0) for r in rows)
         rej: dict[str, int] = defaultdict(int)
         for r in rows:
             for reason, n in (r.get("rejected_turns") or {}).items():
@@ -255,6 +273,11 @@ def render(name: str, a: dict[str, Any], rows: list[dict[str, Any]]) -> str:
             "| | mean | p50 | p90 | p95 | max | share < 500 ms |",
             "|---|---|---|---|---|---|---|",
             fmt_pct_row("TTFAB (ms)", t, a["under_target"]),
+        ]
+        if "ttfab_audible" in a:
+            audible, share = a["ttfab_audible"], a["under_target_audible"]
+            lines.append(fmt_pct_row("TTFAB, first audible sample (ms)", audible, share))
+        lines += [
             "",
             "## Stage breakdown (ms; share = stage mean / TTFAB mean)",
             "",
@@ -270,7 +293,8 @@ def render(name: str, a: dict[str, Any], rows: list[dict[str, Any]]) -> str:
     lines += ["## Accuracy", ""]
     if a["accuracy"] is not None:
         lines.append(
-            f"Overall multiple-choice accuracy: **{a['accuracy']:.1%}** (n={a['answered']})."
+            f"Overall multiple-choice accuracy: **{a['accuracy']:.1%}** (n={a['clips']} clips,"
+            f" {a['answered']} answered; a clip with no answer counts as wrong)."
         )
         lines += ["", "| area | accuracy | n |", "|---|---|---|"]
         for area, (acc, n) in a["accuracy_by_area"].items():
@@ -298,7 +322,12 @@ def render(name: str, a: dict[str, Any], rows: list[dict[str, Any]]) -> str:
     if "false_answers" in a:
         lines.append(
             f"* Spurious answers (non-question turns answered out loud): {a['false_answers']}; "
-            f"turns dropped on purpose: {a['rejected_turns'] or 0}; "
+            + (
+                f"heard before being cut: {a['false_answers_audible']}; "
+                if "false_answers_audible" in a
+                else ""
+            )
+            + f"turns dropped on purpose: {a['rejected_turns'] or 0}; "
             f"questions wrongly dropped: {a['questions_rejected']}."
         )
     if "completion_tokens" in a:
@@ -324,7 +353,11 @@ def render(name: str, a: dict[str, Any], rows: list[dict[str, Any]]) -> str:
             "| turns | n | mean | p50 | p90 | p95 | max |",
             "|---|---|---|---|---|---|---|",
         ]
-        for label, key in (("clean", "clean"), ("overlapping a poll", "overlapping")):
+        for label, key in (
+            ("clean", "clean"),
+            ("clean, first audible sample", "clean_audible"),
+            ("overlapping a poll", "overlapping"),
+        ):
             p = itf[key]
             if p:
                 cells = " | ".join(f"{p[k]:.0f}" for k in ("mean", "p50", "p90", "p95", "max"))
@@ -361,6 +394,7 @@ def compare(analyses: dict[str, dict[str, Any]]) -> str:
 
     row("TTFAB p50 (ms)", lambda a: f"{a['ttfab']['p50']:.0f}")
     row("TTFAB p95 (ms)", lambda a: f"{a['ttfab']['p95']:.0f}")
+    row("first audible p50 (ms)", lambda a: f"{a['ttfab_audible']['p50']:.0f}")
     row("share < 500 ms", lambda a: f"{a['under_target']:.0%}")
     for key in STAGE_LABELS:
         row(f"{key} mean (ms)", lambda a, key=key: f"{a['stages'][key]['mean']:.0f}")

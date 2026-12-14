@@ -1,0 +1,14 @@
+# Step 29 (2026-12-14): Q28 + llm.video_first: the video goes in the first user message and the
+# conversation after it (the usual multi-turn video-chat order), so a new turn only changes
+# text after the cached video (voice_agent/llm/prompt.py). = phase3.yaml from 2026-12-14 afternoon until Q32.
+# Sessions (8 videos, 36 questions; rounds 13 and 14, notes/phase3_results.md): first audible
+# answer per question vs no memory (Q27, round 14) paired p50 +0 / mean +6 ms (two Q29 runs
+# differ by mean 15 ms); prewarms over 500 ms 22 vs 20 (no memory). Memory probe
+# (../data/clips/pt_memory_probe, "What was my first question?" / "Which option did you pick
+# for it?" after two questions, 3 videos x 2 runs): first question named 5/6, its option 5/6
+# (no memory 0/6 and 0/6; Q28 2/3 and 0/3). Multiple-choice accuracy on the sessions 21/36 in both
+# runs vs 24/36 without memory (5 worse / 2 better, not significant; in 2 of the 5 the ASR lost the
+# options and the longer no-memory answer happened to name the right one).
+extends: Q28_history.yaml
+run: {name: Q29_history_videofirst}
+llm: {video_first: true}

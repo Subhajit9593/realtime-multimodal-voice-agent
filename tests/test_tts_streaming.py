@@ -90,3 +90,32 @@ def test_first_segment_forced_after_n_words_without_punctuation():
     # with punctuation earlier than the forced cut, punctuation still wins
     segs = feed(Segmenter(first_min_words=1, min_words=6, first_force_words=3), "Yes, it is tea.")
     assert segs[0] == "Yes,"
+
+
+def test_segment_without_audio_is_not_sent():
+    """Review m21: a segment the engine cannot voice (0 samples) must not become the
+    turn's "first audio"; the next segment is."""
+
+    class SilentFirst(FakeEngine):
+        def synthesize(self, text: str) -> np.ndarray:
+            self.texts.append(text)
+            return np.zeros(0 if len(self.texts) == 1 else 240, np.float32)
+
+    async def body():
+        bus = EventBus()
+        stage = TTSStage(bus, TTSConfig(streaming=True, first_min_words=2), SilentFirst())
+        out = bus.subscribe(TTSChunk, TTSDone, name="o", maxsize=64, policy=DropPolicy.BLOCK)
+        task = asyncio.create_task(stage.run())
+        answer = "Yes, it is red. The cup is full."
+        for i, tok in enumerate(answer.split(" ")):
+            await bus.publish(LLMToken(turn_id=1, text=(" " if i else "") + tok, index=i))
+        await bus.publish(LLMDone(turn_id=1, text=answer, n_tokens=8))
+        evs = []
+        while not evs or not isinstance(evs[-1], TTSDone):
+            evs.append(await asyncio.wait_for(out.get(), 2))
+        task.cancel()
+        chunks = [e for e in evs if isinstance(e, TTSChunk)]
+        assert [c.text for c in chunks] == ["The cup is full."]
+        assert all(len(c.pcm) > 0 for c in chunks)
+
+    asyncio.run(body())

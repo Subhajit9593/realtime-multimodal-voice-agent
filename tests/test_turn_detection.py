@@ -278,3 +278,14 @@ def test_merge_audible_merges_even_after_the_answer_was_heard():
         evs = asyncio.run(drive(stage, bus, len(second), 0.1, start=len(first)))
         ints = [(e.turn_id, e.reason) for e in evs if isinstance(e, Interrupt)]
         assert ints == ([(1, reason)] if reason else [])
+
+
+def test_fast_barge_in_threshold_resets_when_the_turn_ends_downstream():
+    # review M13: turn 1 is rejected downstream (no speech) while the fast 64 ms threshold is on;
+    # a later 96 ms blip must need the normal 250 ms again, not start a turn
+    first, gap, blip = windows(1.0, 0.5), [0.05] * 5, [0.9] * 3 + [0.05] * 30
+    bus, stage = interrupt_stage(first + gap + blip, barge_in=True, barge_in_min_speech_ms=64)
+    asyncio.run(drive(stage, bus, len(first), 0.1))
+    stage.on_turn_ended(TurnEnded(turn_id=1, cancelled=True, reason="no_speech"))
+    evs = asyncio.run(drive(stage, bus, len(gap + blip), 0.1, start=len(first)))
+    assert not [e for e in evs if isinstance(e, SpeechStarted)]

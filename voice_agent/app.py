@@ -105,7 +105,7 @@ async def run_clip(
         return res
     q_turn, tr = book.q_turn, book.question_turn
     assert tr is not None
-    row = next((r for r in reversed(tracer.rows) if r["turn_id"] == q_turn), {})
+    row: dict[str, Any] = next((r for r in reversed(tracer.rows) if r["turn_id"] == q_turn), {})
     speech_end_ns, first_audio_ns = source.speech_end_sent_ns, tr.get("first_audio")
     res.update(
         ttfab_true_ms=(
@@ -150,9 +150,12 @@ def summarise_results(results: list[dict[str, Any]]) -> dict[str, Any]:
         "answered": len(ok),
         "accuracy": round(sum(bool(r["correct"]) for r in ok) / len(ok), 3) if ok else None,
     }
-    ttfab = [r["ttfab_true_ms"] for r in ok if r.get("ttfab_true_ms") is not None]
-    if ttfab:
-        out["ttfab_true_ms"] = _pct(ttfab)
+    for key in ("ttfab_true_ms", "ttfab_audible_ms"):  # audible: ws_bench only
+        vals = [r[key] for r in ok if r.get(key) is not None]
+        if vals:
+            out[key] = _pct(vals)
+    if any("false_answers_audible" in r for r in results):
+        out["false_answers_audible"] = sum(r.get("false_answers_audible", 0) for r in results)
     out["stages_ms"] = {
         k: {kk: round(vv, 1) for kk, vv in v.items()}
         for k, v in summarise([{"stages_ms": r["stages_ms"]} for r in ok]).items()

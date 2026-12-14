@@ -1,7 +1,12 @@
 # Phase 3 (recommended): pipelined streaming inference on top of Phase 2, tuned for latency.
 # Every setting below was added one at a time and measured end to end: configs/ablation/a1..a5
-# (2026-12-11) and Q1..Q14 (2026-12-12, quiet CPU slice); tests/test_config_tracer.py checks that
-# this file equals the last ablation step. Results: notes/phase3_results.md.
+# (2026-12-11), Q1..Q14 (2026-12-12, quiet CPU slice), Q16 (2026-12-13, silence trim) and
+# Q17, Q18, Q20 (2026-12-13 evening: Kokoro conv search, 6 speculations, prewarm every frame) and
+# Q27, Q28, Q29 (2026-12-14: ASR reuse after a long pause, conversation memory with the video first),
+# Q30, Q31, Q32 (2026-12-14 evening: video-window hold, choice mode with greedy decoding, the
+# letter by a token mask) and Q33 (2026-12-14 night, after the live browser test: question hint);
+# tests/test_config_tracer.py checks that this file equals the last ablation step.
+# Results: notes/phase3_results.md.
 extends: phase2.yaml
 
 run:
@@ -24,14 +29,23 @@ turn:
   # pauses inside a question without adding that wait to TTFAB.
   speculative_silence_ms: 96
   speculative_threshold: 0.3
-  speculative_max: 3             # at most 3 speculations per user turn
+  # at most 6 speculations per user turn chain (also the pauses inside a question count);
+  # with 3, 14 of 36 final questions had none left and waited for the real decision (Q18)
+  speculative_max: 6
   speculative_max_lag_ms: 50     # none while the VAD lags real time (overloaded)
   trigger_silence_ms: 300
+  # the early transcript ends with "?": speculate at once and end the turn at the trigger even if
+  # Smart Turn is unsure (live: it scored clear questions 0.01-0.43, so they waited 0.5-1.5 s;
+  # questions under 500 ms 19/40 -> 16/16. Offline: 2 more cut-offs in 144 turns. Q33)
+  question_hint: true
 
 asr:
   device_index: 1
   preview_silence_ms: 64   # transcribe at the pause already; reused if the turn ends there
   max_tokens_per_s: 8      # guard: no Whisper repetition loop on cut audio
+  # a question continued after >= 150 ms of quiet: transcribe only the new part, the earlier text
+  # as context (Q27: Whisper on late answers ~85 -> ~20 ms; offline accuracy unchanged)
+  reuse_min_pause_ms: 150
 
 vision:
   # The last 16-32 s of the stream as video at 1 fps (instead of 4 keyframes): +4-5 points of
@@ -43,13 +57,34 @@ vision:
   video_window_s: 16
   video_chunk_s: 2
   video_stride_s: 16
+  # hold the window start from the user's speech start until their turn is answered: the window
+  # grows by up to 16 s instead of moving, so no answer waits for the ~650 ms re-encode of a moved
+  # window; the move happens while the answer plays (Q30; LLM first token max ~115 vs 250-414 ms)
+  video_hold_s: 16
 
 llm:
   stream: true          # tokens as they are generated
   prewarm: true         # pre-fill the visual prefix in vLLM's cache (chunk ends, user's pause)
   prewarm_wait_ms: 500  # the answer waits for the running pause prewarm of the same input
+  # pre-fill at every new video frame (1/s), not only at chunk ends: the pause then needs no
+  # new prewarm and the answer waits 0 ms for it (was p50 ~40 ms; Q20)
+  prewarm_every_frame: true
+  # conversation memory (the challenge requires context across turns): the last 4 turns. The
+  # video goes in the first user message, the remembered turns after it, so a new turn changes
+  # only text after the cached video (Q29; with the turns first, every turn re-encoded the video:
+  # prewarms > 500 ms 52 vs 22, LLM first token p90 128 vs 70 ms on follow-ups, Q28)
+  history_turns: 4
+  video_first: true
+  temperature: 0.0      # greedy decoding, as in the offline accuracy runs (review M4)
+  # choice mode: "... is it A, B, or C?" goes to the VLM as a lettered list, the reply is one
+  # letter, and the chosen option's words are spoken; anything else is answered freely.
+  # 401 Perception Test questions, full live chain: 55.6 vs 50.9% (+4.7 [+0.0, +9.4]; Q31)
+  choices: letter
+  # the letter by a logit mask over the letters' token ids (vLLM allowed_token_ids, one output
+  # token) instead of a structured-output grammar: same letter, no grammar overhead (Q32)
+  choice_decoding: tokens
   server:
-    max_videos_per_prompt: 18  # (window + stride) / chunk + 1
+    max_videos_per_prompt: 25  # (window + stride + hold) / chunk + 1
     max_model_len: 16384
 
 tts:
@@ -64,6 +99,13 @@ tts:
   cache_size: 256          # LRU of synthesized short segments (answers start alike)
   cache_max_words: 3
   cache_warm: ["Yes.", "No.", "Yes,", "No,", "I see.", "There is", "There are", "It is"]
+  # Kokoro pads every segment with ~0.39 s of silence before the first sound (~0.45 s after):
+  # cut it, or the first answer byte is silence (heard ~0.8 s after the user stops) and every
+  # segment boundary is a ~0.8 s gap. Q16 vs Q14: first audible 429 vs 806 ms (clean p50).
+  trim_silence: true
+  # Kokoro's convolution shapes change with every phrase; EXHAUSTIVE re-plans them each time
+  # (2-word segment 151 -> 115 ms, long segments 204 -> 171 ms offline; Q17)
+  cudnn_conv_algo_search: DEFAULT
 
 transport:
   compression: false       # JPEGs do not compress; deflate only costs CPU

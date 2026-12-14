@@ -1,0 +1,5 @@
+# Step 31b (2026-12-14): Q31 + phase4's barge-in (64 ms confirmation): the phase4 candidate on top
+# of Q31. Measured with ws_bench --barge-in-after-s (runs/bargein_round.sh).
+extends: Q31_choices.yaml
+run: {name: Q31b_bargein}
+interrupt: {barge_in: true, barge_in_min_speech_ms: 64}

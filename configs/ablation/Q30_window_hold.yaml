@@ -1,0 +1,9 @@
+# Step 30 (2026-12-14): Q29 (= phase3.yaml) + vision.video_hold_s: the video window start does not
+# move from the user's speech start until their turn is answered; the window grows by up to 16 s
+# instead. A move re-encodes the whole window (~650 ms of GPU); an answer due within that time
+# waited for it (LLM first token 436-630 ms; video_6860 q1 and video_8241 q1 in rounds 13/14).
+# The server then needs (16 + 16 + 16) / 2 + 1 = 25 videos per prompt.
+extends: Q29_history_videofirst.yaml
+run: {name: Q30_window_hold}
+vision: {video_hold_s: 16}
+llm: {server: {max_videos_per_prompt: 25}}

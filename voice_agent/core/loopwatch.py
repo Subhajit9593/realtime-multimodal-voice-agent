@@ -22,6 +22,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from types import FrameType
 
 log = logging.getLogger(__name__)
 
@@ -94,9 +95,9 @@ def _hex_names(names: dict, loop_thread: int) -> str:
     )
 
 
-def _innermost(frame, n: int, sep: str) -> str:
+def _innermost(frame: FrameType | None, n: int, sep: str) -> str:
     """The *n* innermost frames, innermost first ("function@file:line")."""
-    out = []
+    out: list[str] = []
     while frame is not None and len(out) < n:
         out.append(f"{frame.f_code.co_name}@{frame.f_code.co_filename.rsplit('/', 1)[-1]}:"
                    f"{frame.f_lineno}")  # fmt: skip

@@ -10,6 +10,8 @@
   but its chunks are held until :class:`TurnConfirmed` and dropped if it is interrupted.
   With ``tts.held_segments: N`` only the first N segments are synthesized before the
   confirmation (the speech GPU is not spent on answers that may be cancelled).
+* ``tts.trim_silence``: each segment's leading and trailing silence is cut
+  (:mod:`voice_agent.tts.trim`), so the first audio byte is the start of the answer.
 """
 
 from __future__ import annotations
@@ -17,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from collections import deque
 from collections.abc import Callable
 
 import numpy as np
@@ -37,6 +40,7 @@ from voice_agent.core.interrupts import InterruptWatcher
 from voice_agent.core.queues import DropPolicy
 from voice_agent.tts.kokoro_onnx import KokoroONNX, to_pcm16
 from voice_agent.tts.segmenter import Segmenter
+from voice_agent.tts.trim import trim_silence
 
 log = logging.getLogger(__name__)
 
@@ -75,7 +79,7 @@ class TTSStage:
         # so the next turn's first segment does not wait behind a cancelled one
         self._inflight: tuple[int | None, asyncio.Task] | None = None
         # (segment index, thread wait, synthesis, back-to-loop) in ms, per synthesis
-        self.timings: list[tuple[int, float, float, float]] = []
+        self.timings: deque[tuple[int, float, float, float]] = deque(maxlen=1000)  # recent
         self.slow_ms = 250.0  # log a breakdown for slower segments
 
     async def _gate_loop(self) -> None:
@@ -175,6 +179,8 @@ class TTSStage:
                 if me is not None and me.cancelling():
                     raise  # the stage itself is stopping
                 continue  # this turn was interrupted mid-synthesis: move on
+            except Exception:  # one failed segment must not end the session
+                log.exception("turn %s: TTS failed on segment %d; skipped", turn_id, i)
             finally:
                 self._inflight = None
             index[turn_id] = i + 1
@@ -200,7 +206,13 @@ class TTSStage:
 
         def work() -> tuple[np.ndarray, float, float]:
             t0 = time.perf_counter()
-            return self._synth(text), t0, time.perf_counter()
+            audio = self._synth(text)
+            if self.cfg.trim_silence:  # a view: cached phrases stay as they are
+                c = self.cfg
+                audio = trim_silence(
+                    audio, c.sample_rate, text, c.trim_threshold, c.trim_keep_ms, c.trim_pause_ms
+                )
+            return audio, t0, time.perf_counter()
 
         audio, t0, t1 = await asyncio.to_thread(work)
         t_back = time.perf_counter()
@@ -213,6 +225,9 @@ class TTSStage:
             )  # fmt: skip
         if turn_id in self.interrupts:
             return  # interrupted while synthesizing: never send it
+        if audio.size == 0:  # nothing to say (e.g. no speakable characters): not "first audio"
+            log.info("turn %s segment %d %r: no audio, skipped", turn_id, index, text[:40])
+            return
         await self._emit(
             TTSChunk(
                 turn_id=turn_id,

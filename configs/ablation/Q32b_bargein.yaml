@@ -1,0 +1,5 @@
+# Step 32b (2026-12-14): Q32 + phase4's barge-in (64 ms confirmation) = phase4.yaml until Q33b. The barge-in
+# path is the same as Q31b's (measured: runs/bargein_round.sh); only the letter decoding differs.
+extends: Q32_choice_tokens.yaml
+run: {name: Q32b_bargein}
+interrupt: {barge_in: true, barge_in_min_speech_ms: 64}

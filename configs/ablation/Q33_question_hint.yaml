@@ -1,0 +1,12 @@
+# Step 33 (2026-12-14, after the first live browser tests): Q32 + turn.question_hint. Live, the
+# turn model was unsure (P(complete) 0.01-0.43) on 6 of 18 clear questions such as "What about
+# this?", so those turns waited 0.5-1.5 s (server TTFAB 505-1790 ms vs 307-470 ms when it was
+# sure). The early transcript (asr.preview_silence_ms) already ends with "?" by then: with the
+# hint the agent speculates at once and ends the turn at the 300 ms trigger.
+# Round 19 (36 single questions, quiet slice, 0.2% throttled; host A Q33, host B Q32): clean first
+# audible 389/434/480 vs 389/430/474 ms (p50/p90/max), all turns p50 390 both, 32/36 under 500 ms
+# both, 25/36 vs 24/36 right, 0 premature cut-offs; the hint ended 3 turns (TTS-spoken questions:
+# Smart Turn is mostly sure). = phase3.yaml since 2026-12-14 night.
+extends: Q32_choice_tokens.yaml
+run: {name: Q33_question_hint}
+turn: {question_hint: true}

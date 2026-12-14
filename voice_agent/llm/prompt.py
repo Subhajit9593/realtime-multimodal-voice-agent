@@ -6,8 +6,19 @@ Message layout (OpenAI chat format, which vLLM serves):
     history  - last N (user, assistant) pairs   (text only; images are not repeated)
     user     - [video chunks | images, question]  (current turn)
 
-Keeping the stable parts first matters for later optimisation: vLLM's prefix cache
-can only reuse an identical *prefix*.
+Keeping the stable parts first matters: vLLM's prefix cache can only reuse an identical
+*prefix*. With history, the layout above puts the past turns before the visual input, so
+every new turn changes the text in front of the video and its ~3.4k tokens (plus the vision
+encoder) are computed again. ``video_first=True`` uses the usual multi-turn video-chat order
+instead, the visual input in the first user message and the conversation after it:
+
+    system
+    user      - [video chunks | images, first remembered question]
+    assistant - its answer
+    user / assistant ... (the other remembered turns)
+    user      - question                         (current turn)
+
+so a new turn only changes text after the video. Without history both layouts are the same.
 """
 
 from __future__ import annotations
@@ -75,9 +86,10 @@ def build_messages(
     images: list[np.ndarray] | list[str],
     question: str,
     videos: list[VideoItem] | None = None,
+    video_first: bool = False,
 ) -> list[dict[str, Any]]:
     """Full message list for one turn (images as arrays or already-encoded data URLs;
-    videos: see :mod:`voice_agent.vision.video`)."""
+    videos: see :mod:`voice_agent.vision.video`; layout: see the module docstring)."""
     content: list[dict[str, Any]] = [v.part() for v in videos or []]
     content += [
         {
@@ -86,9 +98,19 @@ def build_messages(
         }
         for img in images
     ]
+    past = history.messages()
+    if video_first and past:
+        first, *rest = past  # the oldest remembered question goes with the visual input
+        content.append({"type": "text", "text": first["content"]})
+        return [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": content},
+            *rest,
+            {"role": "user", "content": [{"type": "text", "text": question}]},
+        ]
     content.append({"type": "text", "text": question})
     return [
         {"role": "system", "content": system_prompt},
-        *history.messages(),
+        *past,
         {"role": "user", "content": content},
     ]

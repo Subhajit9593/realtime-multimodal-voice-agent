@@ -240,3 +240,39 @@ def test_held_segments_wait_for_confirmation():
     assert after == ["Yes.", "It is red."]
     assert [type(e).__name__ for e in evs] == ["TTSChunk", "TTSChunk", "TTSDone"]
     assert [e.index for e in evs[:2]] == [0, 1]
+
+
+def test_turn_rejected_before_its_confirmation_is_not_answering():
+    """Review m1: ASR rejects a speculatively ended turn (TurnEnded) before the real end of
+    turn confirms it. The confirmation must not mark it "being answered" again: nothing would
+    ever end it, and with barge-in on, the fast 64 ms threshold would stay on for good."""
+    from voice_agent.core.events import TurnEnded
+
+    async def body() -> list[int]:
+        bus = EventBus()
+        turn_cfg = TurnConfig(
+            detector="smart_turn", trigger_silence_ms=200, fallback_silence_ms=1500,
+            speculative_silence_ms=64,
+        )  # fmt: skip
+        probs = windows(1.0, 0.6)
+        stage = VADStage(
+            bus, VADConfig(), AudioConfig(), ScriptedVAD(probs), turn_cfg, Complete(),
+            subscribe=False,
+        )  # fmt: skip
+        sub = bus.subscribe(SpeechEnded, TurnConfirmed, name="t", maxsize=64)
+        pcm = np.full(512, 3000, np.int16).tobytes()
+        rejected = False
+        for i in range(len(probs)):
+            await stage.process(
+                AudioFrame(pcm=pcm, sample_rate=16000, seq=i, stream_t_s=i * WIN, turn_id=None)
+            )
+            while not sub.queue.empty():
+                ev = sub.queue.get_nowait()
+                if isinstance(ev, SpeechEnded) and ev.speculative and not rejected:
+                    # the ASR stage finds no speech in it and ends the turn downstream
+                    stage.on_turn_ended(TurnEnded(turn_id=ev.turn_id, cancelled=True))
+                    rejected = True
+        assert rejected
+        return stage._answering()
+
+    assert asyncio.run(body()) == []

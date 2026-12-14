@@ -1,0 +1,10 @@
+# Step 32 (2026-12-14): Q31 + llm.choice_decoding: tokens. The letter is forced by vLLM's
+# allowed_token_ids (a logit mask over the letters' token ids, asked once from /tokenize; Qwen2.5:
+# A-E = 32-36) and max_tokens 1, instead of a structured-output choice grammar per request. Same
+# reply under greedy decoding (the most likely allowed letter). Round 18 (same slice, single
+# questions): LLM first token p50 67 vs 84 ms (Q31), clean first audible 390/437 vs 390/451 ms,
+# the same 24/36 answers right (runs/20261214_200501_ws_Q32_r18 vs ..._200511_ws_Q31_r18).
+# = phase3.yaml from 2026-12-14 evening until Q33.
+extends: Q31_choices.yaml
+run: {name: Q32_choice_tokens}
+llm: {choice_decoding: tokens}

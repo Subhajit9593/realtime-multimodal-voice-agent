@@ -1,0 +1,11 @@
+# Step 31 (2026-12-14): Q30 + choice mode with the hardened parser (review M6: a list needs "or",
+# "A or B" without commas only with short options, a free answer when no letter comes) and greedy
+# decoding (review M4: the offline accuracy numbers are greedy; the live agent sampled at 0.2).
+# Offline, 401 PT-valid questions, Whisper transcripts with ASR reuse (= the live chain), greedy:
+# 55.6% [50.9, 60.3] vs 50.9% free answers (paired +4.7 [+0.0, +9.4]; 59 right / 40 wrong flips);
+# the hardened parser vs the old one on the same transcripts: 57.1 vs 57.6% (paired -0.5
+# [-1.9, +0.8]; 358 vs 365 of 401 parsed). Runs: runs/20261214_185059_acc_C3r_choice_asr_hard_reuse,
+# runs/20261214_185059_acc_C3_choice_asr_hard (vs runs/20261212_095314_acc_C2_choice_asr).
+extends: Q30_window_hold.yaml
+run: {name: Q31_choices}
+llm: {choices: letter, temperature: 0.0}

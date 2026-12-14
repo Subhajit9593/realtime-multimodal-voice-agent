@@ -1,13 +1,12 @@
 # Default configuration: the slow, sequential BASELINE.
 # Every optimisation is a flag here (default off), so each one can be switched on
-# separately for ablations, e.g.:  --set asr.streaming=true --set llm.stream=true
+# separately for ablations, e.g.:  --set asr.preview_silence_ms=96 --set llm.stream=true
 # Keys are validated: an unknown or misspelt key is an error.
 
 run:
   name: baseline
   output_dir: runs          # relative to the repo root (git-ignored)
   log_level: INFO
-  seed: 0
   gil_switch_interval_ms: null  # [opt] the event loop gets the GIL back within this (CPython: 5)
   cuda_blocking_sync: false     # [opt] CUDA waits sleep instead of spinning a CPU core
   loop_watch_ms: 0              # diagnostics: log event-loop stalls longer than this (0 = off)
@@ -46,6 +45,8 @@ turn:
   speculative_threshold: null   # ... only if P(complete) is already >= this
   speculative_max: null         # ... at most this many times per user turn
   speculative_max_lag_ms: null  # ... never while the VAD lags real time by more than this
+  question_hint: false      # [opt] early transcript ends with "?": finished even if the model is unsure
+  question_min_words: 2     # ... and has at least this many words (needs asr.preview_silence_ms)
 
 interrupt:
   merge_window_s: 0.0       # [opt] user resumes within this time after an end of turn: merge
@@ -62,8 +63,8 @@ asr:
   compute_type: float16
   beam_size: 1
   language: en
-  streaming: false          # [opt] transcribe while the user is speaking
   preview_silence_ms: null  # [opt] transcribe at this pause already; reused at the turn end
+  reuse_min_pause_ms: null  # [opt] transcribe only what follows an earlier long pause (asr/reuse.py)
   max_tokens_per_s: null    # guard: cap decoding (Whisper repetition loops on cut audio)
   filter_no_speech: false   # drop turns Whisper itself judges to contain no speech
   no_speech_threshold: 0.6
@@ -90,6 +91,7 @@ vision:
   video_window_s: 16.0      # video: at least this much history
   video_chunk_s: 4.0        # video: chunks aligned to stream time (finished ones stay cached)
   video_stride_s: null      # video: the window start moves in these steps (null: one chunk)
+  video_hold_s: 0.0         # [opt] video: no window move while the user speaks (grows <= this)
 
 llm:
   model: Qwen/Qwen2.5-VL-7B-Instruct
@@ -99,7 +101,11 @@ llm:
   stream: false             # [opt] stream tokens
   prewarm: false            # [opt] at the user's pause, cache the image prefix in vLLM
   prewarm_wait_ms: 0        # [opt] the answer waits up to this long for a running prewarm
+  prewarm_every_frame: false # [opt] video input: pre-fill at every new frame, not only at chunk ends
+  choices: "off"            # [opt] off | letter: "Is it A, B, or C?" -> pick a letter, speak that option
+  choice_decoding: grammar  # [opt] grammar (structured output) | tokens (allowed_token_ids mask)
   history_turns: 0          # [opt] conversation memory (turns kept)
+  video_first: false        # [opt] video before the history in the prompt (history keeps the cache)
   request_timeout_s: 30
   system_prompt: >-
     You are a helpful voice assistant that can see the user through their webcam.
@@ -136,6 +142,11 @@ tts:
   cache_size: 0             # [opt] LRU cache of short synthesized segments (0 = off)
   cache_max_words: 3
   cache_warm: []            # phrases synthesized at start-up
+  cache_key: text           # [opt] phonemes: look phrases up by Kokoro's input (case-insensitive hits)
+  trim_silence: false       # [opt] cut Kokoro's ~0.4 s silence before (and after) every segment
+  trim_threshold: 0.01      # trim: |sample| above this is sound (~-40 dBFS)
+  trim_keep_ms: 20          # trim: silence kept before the first sound (and after a mid-sentence cut)
+  trim_pause_ms: 200        # trim: silence kept after a segment that ends in , ; : . ! ?
   ort_threads: null         # [opt] ONNX Runtime CPU threads (null: one spinning thread per core)
   cudnn_conv_algo_search: EXHAUSTIVE  # ORT cuDNN convolution planning (DEFAULT/HEURISTIC: none)
   cudnn_conv_use_max_workspace: true

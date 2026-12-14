@@ -1,0 +1,10 @@
+# Step 18 (2026-12-13): Q17 + up to 6 speculations per user turn (was 3).
+# The cap counts every speculation of a turn chain, also those at the pauses inside a question
+# ("Q? Is it A, B, or C?") that were confirmed and then merged. In Q16, 14 of the 17 final
+# questions that got no speculation had used all 3 before the final pause, so their answer
+# only started at the real decision (TTFAB p50 ~490 vs ~390 ms with speculation). A speculation
+# at the final pause is confirmed, so it is the same work done ~220 ms earlier; an extra cancelled
+# one costs one Whisper call (often the 64 ms preview), one vLLM request and one held segment.
+extends: Q17_ttsdefault.yaml
+run: {name: Q18_spec6}
+turn: {speculative_max: 6}

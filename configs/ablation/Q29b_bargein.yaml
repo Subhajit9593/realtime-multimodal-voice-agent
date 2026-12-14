@@ -1,0 +1,7 @@
+# Step 29b (2026-12-14): Q29 + phase4's barge-in (64 ms confirmation) = phase4.yaml until Q32b.
+# Not measured separately: memory changes only the prompt, not the barge-in path (VAD ->
+# Interrupt -> TTS/transport); the last barge-in measurement is Q20b (runs/20261213_195219_ws_Q20b_bargein05:
+# 103 / 124 / 143 ms).
+extends: Q29_history_videofirst.yaml
+run: {name: Q29b_bargein}
+interrupt: {barge_in: true, barge_in_min_speech_ms: 64}

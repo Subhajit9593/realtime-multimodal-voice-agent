@@ -20,22 +20,34 @@ video{width:100%;border-radius:8px;background:#000;transform:scaleX(-1)}
 table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}th,td{text-align:right;padding:3px 8px;border-bottom:1px solid #263040}th:first-child,td:first-child{text-align:left}th{color:var(--mut);font-weight:600}
 #log{height:90px;overflow:auto;font:12px monospace;color:var(--mut);white-space:pre-wrap}
 .full{grid-column:1/-1}
+.big{font-size:40px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.1}.big small{font-size:15px;color:var(--mut);font-weight:400}
+.kpis{display:grid;grid-template-columns:1fr 1fr;gap:16px}.kpis .row{margin-top:2px}
 </style></head><body>
 <header>
   <h1>Voice Agent</h1>
   <input id="url" type="text" spellcheck="false">
   <button id="connect">Connect</button><button id="disconnect" class="stop" disabled>Disconnect</button>
   <label>video fps <input id="fps" type="number" min="0" max="30" step="1" value="5"></label>
+  <button id="save" title="download every turn's text and timings as JSON">Save results</button>
   <span id="status"><span class="dot" id="dot"></span><span id="stext">disconnected</span></span>
 </header>
 <main>
   <div>
+    <div class="card" style="margin-bottom:16px"><h2>Response time (measured in this browser)</h2>
+      <div class="kpis">
+        <div><div class="big"><span id="rLast">-</span> <small>ms</small></div>
+          <div class="row">last answer: your last word &rarr; agent's first sound</div>
+          <div class="row" id="rStats"></div></div>
+        <div><div class="big"><span id="bLast">-</span> <small>ms</small></div>
+          <div class="row">last barge-in: you start talking &rarr; agent silent</div>
+          <div class="row" id="bStats"></div></div>
+      </div></div>
     <div class="card"><h2>Camera / mic</h2><video id="preview" autoplay muted playsinline></video>
       <div id="meter"><div></div></div>
       <div class="row"><span id="sid">session: -</span><span id="sent">sent: 0 audio / 0 video</span></div></div>
   </div>
   <div class="card"><h2>Conversation</h2><div id="turns"></div></div>
-  <div class="card full"><h2>Latency per turn (ms)</h2><table id="lat"><thead></thead><tbody></tbody></table></div>
+  <div class="card full"><h2>Latency per turn (ms): first two columns measured here, the rest are the server's stages</h2><table id="lat"><thead></thead><tbody></tbody></table></div>
   <div class="card full"><h2>Log</h2><div id="log"></div></div>
 </main>
 <script type="module" src="app.js"></script>

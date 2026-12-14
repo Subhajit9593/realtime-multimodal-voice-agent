@@ -1,0 +1,7 @@
+# Step 19 (2026-12-13): Q18 + the real end-of-turn decision at 200 ms of silence (was 300; 200 is
+# Phase 1's value). With speculation at the final pause, held audio is released at this decision,
+# so it bounds TTFAB (~330 ms in Q16 for speculated turns). Cost to watch: more early answers at
+# pauses inside a question (false_answers, false_answers_audible).
+extends: Q18_spec6.yaml
+run: {name: Q19_trigger200}
+turn: {trigger_silence_ms: 200}

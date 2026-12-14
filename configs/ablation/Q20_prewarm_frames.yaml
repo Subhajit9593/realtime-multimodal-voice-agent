@@ -1,0 +1,15 @@
+# Step 20 (2026-12-13): Q18 + vLLM prefix pre-fill at every new video frame (1/s), not only when a
+# 2 s chunk is finished. In Q18 the answer waited p50 ~40 ms (up to 66) for the pause prewarm,
+# which pre-fills the unfinished newest chunk at the 64 ms pause and takes ~120-135 ms; with the
+# newest frame already cached, the pause needs no new prewarm (Q20: waited 0 ms for all 48).
+# Its timed run (runs/20261213_182411_ws_Q20_prewarm_frames) is NOT valid: another job of the
+# same account used ~2 of the 4 CPU cores (slice throttled in 43% of periods). The vLLM servers'
+# own CPU time over all rounds (~3 min each) rules out this flag as the CPU hog.
+# Valid runs (slice throttled 0.2%): runs/20261213_195206_ws_Q20_prewarm_frames_r6 and, with a
+# same-session Q16 control, runs/20261213_201903_ws_Q20_prewarm_frames_r7 vs
+# runs/20261213_201845_ws_Q16_ctrl_r7: first audible (clean) p50/p90 392/480 vs 420/567 ms,
+# all turns 399/639 vs 461/1142 ms, under 500 ms in 29 vs 22 of 36 clips.
+# phase3.yaml was this file until Q27.
+extends: Q18_spec6.yaml
+run: {name: Q20_prewarm_frames}
+llm: {prewarm_every_frame: true}

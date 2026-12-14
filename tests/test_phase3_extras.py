@@ -30,6 +30,20 @@ def test_phrase_cache_hits_short_phrases_only():
     assert not a.flags.writeable
 
 
+def test_phrase_cache_by_key_hits_other_spellings():
+    calls: list[str] = []
+
+    def synth(text: str) -> np.ndarray:
+        calls.append(text)
+        return np.zeros(10, np.float32)
+
+    cache = PhraseCache(synth, size=8, max_words=3, key=str.lower)  # stands in for phonemes
+    a = cache("No water")
+    assert cache("no water") is a and calls == ["No water"] and cache.hits == 1
+    cache("The person put the spoon down.")  # too long: synthesized, key never computed
+    assert calls[-1] == "The person put the spoon down."
+
+
 def test_history_drop_removes_only_that_turn():
     h = ConversationHistory(4)
     h.add("Where is the person?", "In the kitchen.", 1)

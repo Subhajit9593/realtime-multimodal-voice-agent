@@ -9,7 +9,9 @@ llm:
     max_model_len: 32768
     gpu_memory_utilization: 0.85
     max_images_per_prompt: 16
-    max_videos_per_prompt: 10  # chunked video (vision.input: video) needs window / chunk + 1
+    # chunked video (vision.input: video): window / chunk + 1, and the stride form (16-32 s
+    # of video in 2 s chunks) needs 17; the 2026-12-12 runs used 18 (review m7)
+    max_videos_per_prompt: 18
     # encoder cache >= one full video (2 fps x 30 s ~ 19k tokens); default is 2048
     extra_args: ["--allowed-local-media-path", "{repo}/../data",
                  "--max-num-batched-tokens", "32768",

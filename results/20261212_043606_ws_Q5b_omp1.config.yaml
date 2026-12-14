@@ -1,0 +1,147 @@
+run:
+  name: Q5_merge
+  output_dir: runs
+  log_level: INFO
+  seed: 0
+  loop_watch_ms: 0.0
+  loop_watch_dump: false
+  gc_freeze: false
+  model_processes: false
+  cuda_blocking_sync: true
+  gil_switch_interval_ms: 1.0
+audio:
+  sample_rate: 16000
+  frame_ms: 32
+vad:
+  backend: silero
+  threshold: 0.5
+  neg_threshold: 0.35
+  min_silence_ms: 500
+  min_speech_ms: 250
+  speech_pad_ms: 30
+  max_utterance_s: 30.0
+  min_level_dbfs: -45.0
+turn:
+  detector: smart_turn
+  trigger_silence_ms: 150
+  speculative_silence_ms: null
+  speculative_threshold: null
+  speculative_max: null
+  speculative_max_lag_ms: null
+  fallback_silence_ms: 1500
+  threshold: 0.5
+  low_threshold: 0.05
+  mid_silence_ms: 500
+  model_repo: pipecat-ai/smart-turn-v3
+  model_file: smart-turn-v3.2-gpu.onnx
+  device: cuda
+  device_index: 1
+  cpu_threads: 4
+  max_audio_s: 8.0
+interrupt:
+  merge_window_s: 1.5
+  barge_in: false
+  merge_audible: true
+  barge_in_min_speech_ms: null
+asr:
+  backend: whisper_ct2
+  model: Systran/faster-whisper-small.en
+  device: cuda
+  device_index: 1
+  compute_type: float16
+  beam_size: 1
+  language: en
+  streaming: false
+  preview_silence_ms: 64
+  max_tokens_per_s: 8.0
+  filter_no_speech: true
+  no_speech_threshold: 0.6
+  logprob_threshold: -1.0
+  no_speech_hard: 0.9
+vision:
+  frame_filter: diff
+  frames_per_turn: 4
+  keyframe_buffer: 32
+  max_pixels: 200704
+  thumb_size: 64
+  diff_threshold: 4.0
+  ssim_threshold: 0.9
+  hist_threshold: 0.1
+  hist_bins: 16
+  max_interval_s: 2.0
+  selection: spread
+  window_s: 8.0
+  total_max_pixels: 401408
+  input: images
+  video_fps: 2.0
+  video_window_s: 16.0
+  video_chunk_s: 4.0
+llm:
+  model: Qwen/Qwen2.5-VL-7B-Instruct
+  served_model_name: qwen2.5-vl-7b
+  max_tokens: 128
+  temperature: 0.2
+  stream: true
+  prewarm: true
+  history_turns: 0
+  request_timeout_s: 30.0
+  system_prompt: You are a helpful voice assistant that can see the user through their
+    webcam. Answer in one or two short spoken sentences. Do not use lists or markdown.
+  server:
+    host: 127.0.0.1
+    port: 8000
+    gpu: 0
+    dtype: bfloat16
+    max_model_len: 8192
+    gpu_memory_utilization: 0.6
+    enable_prefix_caching: true
+    max_images_per_prompt: 4
+    max_videos_per_prompt: 0
+    omp_threads: 1
+    extra_args: []
+tts:
+  backend: kokoro_onnx
+  model_repo: onnx-community/Kokoro-82M-v1.0-ONNX
+  onnx_file: onnx/model.onnx
+  cudnn_conv_algo_search: EXHAUSTIVE
+  cudnn_conv_use_max_workspace: true
+  ort_threads: 1
+  voice: af_heart
+  speed: 1.0
+  device: cuda
+  device_index: 1
+  streaming: true
+  first_min_words: 3
+  min_words: 6
+  max_words: 25
+  first_force_words: 2
+  held_segments: null
+  cache_size: 256
+  cache_max_words: 3
+  cache_warm:
+  - Yes.
+  - No.
+  - Yes,
+  - No,
+  - I see.
+  - There is
+  - There are
+  - It is
+  sample_rate: 24000
+transport:
+  protocol: websocket
+  host: 127.0.0.1
+  port: 8765
+  max_sessions: 1
+  hello_timeout_s: 5.0
+  resume_window_s: 10.0
+  keepalive_s: 5.0
+  max_message_bytes: 2000000
+  max_queue: 64
+  outbox_size: 512
+  video_queue: 4
+  compression: false
+  resend_buffer_s: 2.0
+  reconnect_max_s: 2.0
+bus:
+  default_queue_size: 256

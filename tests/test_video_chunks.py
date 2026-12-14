@@ -61,3 +61,35 @@ def test_stride_must_be_whole_chunks():
     VisionConfig(video_chunk_s=2.0, video_stride_s=16.0)
     with pytest.raises(ValidationError):
         VisionConfig(video_chunk_s=4.0, video_stride_s=6.0)
+
+
+def test_hold_keeps_the_window_start_and_release_moves_it():
+    from voice_agent.vision.video import VideoChunker
+
+    v = VideoChunker(fps=1, window_s=16, chunk_s=2, stride_s=16, hold_s=8)
+    for n in range(48):  # frames 0..47: the window is 16..47
+        v.add(v.slot(n), "f", float(n))
+    v.hold()
+    for n in range(48, 51):  # without the hold, frame 48 moves the start to 32
+        v.add(v.slot(n), "f", float(n))
+    _, times = v.videos()
+    assert times[0] == 16 and times[-1] == 50
+    v.release()
+    _, times = v.videos()
+    assert times[0] == 32 and times[-1] == 50
+    v.hold()  # held too long (no answer): moves after all
+    for n in range(51, 74):
+        v.add(v.slot(n), "f", float(n))
+    _, times = v.videos()
+    assert times[0] == 48 and times[-1] == 73
+
+
+def test_hold_is_a_no_op_without_hold_s():
+    from voice_agent.vision.video import VideoChunker
+
+    v = VideoChunker(fps=1, window_s=16, chunk_s=2, stride_s=16)
+    for n in range(48):
+        v.add(v.slot(n), "f", float(n))
+    v.hold()
+    v.add(v.slot(48), "f", 48.0)
+    assert v.videos()[1][0] == 32

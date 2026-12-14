@@ -1,0 +1,6 @@
+# Step 21 (2026-12-13): Q18 + speculation at 64 ms of silence (was 96), the moment the ASR preview
+# starts: the speculative answer (ASR -> LLM -> first segment, ~270 ms) starts ~32 ms earlier.
+# Cost to watch: more speculations at short pauses (cancelled ones are wasted work).
+extends: Q18_spec6.yaml
+run: {name: Q21_spec64}
+turn: {speculative_silence_ms: 64}
